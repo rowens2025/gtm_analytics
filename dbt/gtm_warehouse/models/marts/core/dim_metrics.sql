@@ -31,7 +31,11 @@ select
     -- Why a number deserves less trust than its precision implies. Populated only
     -- where the inputs are modelling choices rather than measurements — which is
     -- exactly the set of metrics people quote most confidently.
+    -- Two distinct notes, kept apart because they answer different questions.
+    -- reliability_note: how much to trust the number.
+    -- business_context: whether it is the right number to be looking at.
     nullif(reliability_note, '')                            as reliability_note,
+    nullif(business_context, '')                            as business_context,
     false                                                   as is_custom,
     'curated'                                               as origin
 from {{ ref('metric_definitions') }}

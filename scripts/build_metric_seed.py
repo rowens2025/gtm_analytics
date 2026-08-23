@@ -16,21 +16,27 @@ COLS = [
     "metric_key", "metric_name", "metric_family", "plain_english_definition",
     "technical_definition", "formula", "numerator_description", "denominator_description",
     "format_type", "includes", "excludes", "grain", "source_model", "is_available",
-    "reliability_note",
+    "reliability_note", "business_context",
 ]
 
 METRICS: list[dict] = []
 
 
 def m(key, name, family, plain, tech, formula, num, den, fmt, inc, exc, grain, src,
-      avail=True, caveat=""):
-    """caveat: why this number deserves less trust than its precision suggests.
+      avail=True, caveat="", ctx=""):
+    """Two different kinds of note, kept apart on purpose.
 
-    Not every metric needs one. The ones that do are the metrics whose inputs are
-    modelling choices rather than measurements — and those are exactly the
-    metrics people quote most confidently."""
+    caveat (reliability_note) — how much to trust the number. Populated where the
+        inputs are modelling choices rather than measurements, which is exactly
+        the set of metrics people quote most confidently.
+
+    ctx (business_context) — when this is the right metric to look at, which
+        go-to-market motion it suits, and what it should be read beside. A metric
+        can be perfectly reliable and still be the wrong question: NRR is precise
+        and near-useless for a business that sells its whole footprint up front.
+    """
     METRICS.append(dict(zip(COLS, [key, name, family, plain, tech, formula, num, den, fmt,
-                                   inc, exc, grain, src, str(avail).lower(), caveat])))
+                                   inc, exc, grain, src, str(avail).lower(), caveat, ctx])))
 
 
 # --------------------------------------------------------------------------
@@ -43,7 +49,10 @@ m("arr", "Annual Recurring Revenue", "Revenue & retention",
   "Active line-item annual amounts", "N/A", "currency",
   "All recurring subscription revenue: core platform, add-on modules, seat-based charges.",
   "One-off implementation fees, professional services, anything non-recurring.",
-  "account x month", "fct_arr_snapshot")
+  "account x month", "fct_arr_snapshot",
+  ctx="The denominator of almost everything else here, and the only metric on the page that is a direct "
+  "measurement rather than a rate or a ratio. Worth stating because it anchors the others: a 4% churn rate on "
+  "$89M means something different from 4% on $9M.")
 
 m("mrr", "Monthly Recurring Revenue", "Revenue & retention",
   "The monthly version of ARR - what customers pay us each month.",
@@ -114,7 +123,18 @@ m("nrr", "Net Revenue Retention", "Revenue & retention",
   "ARR of the starting cohort at period start", "percent",
   "Existing-customer upsell, cross-sell and seat growth, offset by their downgrades and churn.",
   "New logos acquired during the period - excluded by design, because NRR measures retention of a fixed cohort.",
-  "cohort x period", "fct_retention_bridge")
+  "cohort x period", "fct_retention_bridge", True,
+  "Cohort-based and therefore lagging: the most recent complete cohort is twelve months old, so NRR tells "
+  "you what the book did, not what it is doing. Pair it with the ARR waterfall for the current quarter.",
+  ctx="The single most useful metric in a land-and-expand business, which this is: agencies start on the Core "
+  "Platform and grow through add-on modules, more seats, and neighbouring jurisdictions. Expansion is the growth "
+  "engine, so NRR measures the engine directly. Read it differently for a motion that sells the full footprint "
+  "up front on a multi-year enterprise contract - there NRR is structurally pinned near 100% because there is "
+  "nothing left to expand into, and a modest number reflects the contract shape rather than unhappy customers. "
+  "In that world GRR and logo retention carry the signal, and expansion appears at renewal as a step change "
+  "rather than a trend. The trap is comparing NRR across companies with different motions and reading the "
+  "difference as quality. NRR also says nothing about new-logo growth - the SaaS quick ratio is the metric that "
+  "combines both.")
 
 m("grr", "Gross Revenue Retention", "Revenue & retention",
   "How much revenue we kept from existing customers before counting any growth. It caps at 100% - it is the retention floor.",
@@ -123,7 +143,32 @@ m("grr", "Gross Revenue Retention", "Revenue & retention",
   "Starting ARR less contraction and churn", "ARR of the starting cohort at period start", "percent",
   "Contraction and churn on the starting cohort.",
   "Expansion - that is the only difference from NRR - and new logos.",
-  "cohort x period", "fct_retention_bridge")
+  "cohort x period", "fct_retention_bridge", True,
+  "The more comparable of the two retention metrics across business models, because it strips out the one "
+  "component that depends on whether a company sells incrementally or all at once. Where a motion has little "
+  "room to expand - enterprise deals sold up front - GRR is the honest headline and NRR mostly restates it. "
+  "GRR cannot exceed 100% by construction; if it ever does, new or reactivated revenue has leaked into the "
+  "cohort, which a singular dbt test checks on every run.")
+
+m("saas_quick_ratio", "SaaS Quick Ratio", "Revenue & retention",
+  "For every dollar of revenue we lost, how many did we add. Above four is excellent; below one means the "
+  "business is shrinking.",
+  "Gross ARR added - new logos, expansion and reactivation - divided by gross ARR lost to contraction and "
+  "churn, over the same period. Both halves come straight from the ARR movement buckets, so it reconciles to "
+  "the waterfall.",
+  "(new_arr + expansion_arr + reactivation_arr) / (contraction_arr + churned_arr)",
+  "All ARR added in the period", "All ARR lost in the period", "ratio",
+  "Every gain and every loss in the window, new logos included.",
+  "Nothing - unlike NRR, this deliberately counts new business.",
+  "period", "fct_arr_movement", True,
+  "Sensitive to period length and to a single large loss. One $2M churn in a quiet quarter can halve it, so "
+  "read the trend rather than a point, and check the waterfall underneath before reacting.",
+  ctx="This is the metric that answers the question NRR cannot: NRR measures how the existing book behaved and "
+  "deliberately excludes new logos, so a company can post 120% NRR while acquiring nothing. The quick ratio "
+  "puts acquisition, expansion and losses in one number - growth and retention together - which is why RevOps "
+  "reaches for it when asked 'is the top line healthy' rather than 'is the base healthy'. Use the pair: NRR for "
+  "whether the installed base is compounding, quick ratio for whether total growth outpaces total leakage, and "
+  "the ARR waterfall when either moves and you need to know which bucket did it.")
 
 m("logo_churn", "Logo Churn Rate", "Revenue & retention",
   "The share of customers who left, counting agencies rather than dollars.",
@@ -206,7 +251,11 @@ m("win_rate", "Win Rate", "Pipeline",
   "Opportunities closed won", "Opportunities closed won plus closed lost", "percent",
   "New-business deals with a traceable lead that have had time to resolve.",
   "Open deals, expansion and renewal deals, the pre-window installed base (won by definition, with no funnel), and deals too recent to have resolved.",
-  "segment x period", "fct_opportunities")
+  "segment x period", "fct_opportunities",
+  ctx="Most useful cut by contract type rather than blended, because these segments are genuinely different "
+  "businesses: municipal deals are smaller, faster and harder to win; military are larger, slower and win more "
+  "often. A blended win rate moves whenever the mix moves, which looks like performance change and is not. "
+  "Pair with sales cycle and average ACV - a lower win rate on a much larger deal can be the better business.")
 
 m("segment_win_rate", "Win Rate by Segment", "Pipeline",
   "Win rate split by contract type, so the municipal, military and land-management motions can be compared.",
@@ -240,7 +289,11 @@ m("pipeline_coverage", "Pipeline Coverage", "Pipeline",
   "open_pipeline / quota", "Open pipeline value", "Quota for the period", "ratio",
   "Open opportunities expected to close in the period, and the assigned quota.",
   "Closed-won bookings already banked.",
-  "rep or team x fiscal period", "fct_pipeline_snapshot")
+  "rep or team x fiscal period", "fct_pipeline_snapshot",
+  ctx="A leading indicator, and the earliest one available - it moves a full sales cycle before bookings do. The "
+  "3x rule of thumb is only meaningful against this segment's own win rate: at a 15% win rate, 3x coverage is "
+  "not enough, and at 35% it is more than needed. Check coverage against the segment mix in the pipeline, not "
+  "against the benchmark.")
 
 m("weighted_pipeline_value", "Weighted Pipeline Value", "Pipeline",
   "Open pipeline discounted by how likely each deal actually is to close, based on its stage and segment.",
@@ -385,7 +438,11 @@ m("pct_leads_with_foothold", "Share of Leads with a Foothold", "Marketing",
   "footholded_leads / total_leads", "Leads with a live neighbouring customer", "All leads", "percent",
   "Adjacency measured as of the lead date, so it reflects what was true at the time.",
   "Neighbours that became customers later - counting those would be hindsight.",
-  "segment x period", "fct_foothold")
+  "segment x period", "fct_foothold",
+  ctx="Specific to a land-and-expand motion with geographic adjacency, which is what makes it worth measuring "
+  "here rather than assuming. If the uplift is real it is a targeting instruction - work the jurisdictions "
+  "next to live customers first - and a forecast lever, because foothold share is something marketing can "
+  "actually move. If it were absent this would read 1.0x and the lever would correctly do nothing.")
 
 m("foothold_uplift", "Foothold Uplift", "Marketing",
   "How much more likely we are to win when we already have a customer next door.",
@@ -400,17 +457,29 @@ m("foothold_uplift", "Foothold Uplift", "Marketing",
 
 m("cac", "Customer Acquisition Cost", "Efficiency",
   "What it costs us, all in, to win one new customer.",
-  "Sales and marketing spend in the period divided by new logos acquired in that period.",
-  "(sales_expense + marketing_expense) / new_customers",
-  "Total sales and marketing expense", "New customers acquired", "currency",
-  "Fully loaded sales and marketing spend: headcount, programmes, campaigns.",
+  "Sales and marketing spend from the PREVIOUS quarter divided by the new logos won in the current one. "
+  "The lag is deliberate: with a sales cycle of 108 days (Municipal) to 182 days (Military), spend does not "
+  "produce customers in the quarter it is spent, and dividing same-period spend by same-period wins reads too "
+  "cheap while spend is growing and too expensive the moment it is cut. Also computed per customer in "
+  "fct_customer_acquisition for finding outliers - the two answer different questions and will not tie.",
+  "sm_expense(previous quarter) / new_customers(current quarter)",
+  "Total sales and marketing expense in the prior quarter", "New customers acquired this quarter", "currency",
+  "Fully loaded sales and marketing spend: headcount, programmes, campaigns, on a one-quarter lag.",
   "Expansion into existing accounts - that spend buys growth, not acquisition.",
-  "period", "fct_customer_acquisition", True,
+  "quarter, and separately per contract type", "fct_sales_expense", True,
   "The number is only as good as its allocation rule. Marketing cost is attributed first-touch; sales cost is "
   "split evenly across a rep's wins that month. Both are defensible and neither is exact. Per-customer CAC "
   "therefore sums to less than period CAC, because the cost of deals that were lost is not pushed onto the "
   "winners - use period CAC (spend / new logos) for board reporting and the per-customer figure for finding "
-  "outliers.")
+  "outliers. Segment it before drawing a conclusion: average ACV runs from about $115k (Municipal) to $377k "
+  "(Military), so a blended CAC averages together businesses with three-fold different economics and will "
+  "flatter or damn whichever mix happens to dominate the quarter. A high CAC in a high-ACV segment is not the "
+  "same problem as a high CAC in a low-ACV one. The one-quarter lag is a convention chosen to match the median "
+  "cycle; military deals really need two, so their CAC reads slightly cheap here. Sanity check on the "
+  "allocation: per-segment CAC currently lands between $94k and $104k across five segments whose ACVs differ "
+  "three-fold. That flatness is not a finding about the business - it is the even-split allocation asserting "
+  "itself, and it is the clearest available evidence that this number is shaped more by its method than by "
+  "reality. Segment-level CAC would need activity data (rep time per deal) to say anything sharper.")
 
 m("cac_by_customer", "CAC by Customer", "Efficiency",
   "What each individual customer cost us to win - so the expensive ones can be named.",

@@ -210,6 +210,19 @@ models:
           - accepted_values:
               values: ['Healthy', 'Watch', 'At risk']
 
+  - name: fct_sales_expense
+    description: >
+      Grain: month. Sales and marketing spend against the customers landed, with
+      both same-period and one-quarter-lagged CAC. The lagged version is the
+      default because a 108-182 day sales cycle means this month's spend produced
+      next quarter's customers — same-period CAC reads too cheap while spend is
+      growing and too expensive the moment it is cut.
+    columns:
+      - name: month_key
+        tests: [unique, not_null]
+      - name: total_sm_expense
+        tests: [not_null]
+
   - name: fct_expansion_leaderboard
     description: "Grain: customer account. Biggest and smallest expanders, ranked, with acquisition context attached."
     columns:
