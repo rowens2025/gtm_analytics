@@ -1,0 +1,20 @@
+# Copy to profiles.yml (gitignored) and fill from your Neon connection string, or
+# point DBT_PROFILES_DIR at a directory containing it.
+#
+#   PowerShell:  $env:DBT_PROFILES_DIR = "$PWD"
+#   bash:        export DBT_PROFILES_DIR="$PWD"
+
+gtm_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: ep-xxxx-pooler.REGION.aws.neon.tech
+      user: neondb_owner
+      password: "{{ env_var('GTM_DB_PASSWORD') }}"
+      port: 5432
+      dbname: neondb
+      schema: gtm
+      threads: 4
+      sslmode: require
+      keepalives_idle: 0

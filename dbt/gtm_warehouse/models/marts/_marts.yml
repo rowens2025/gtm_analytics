@@ -1,0 +1,276 @@
+version: 2
+
+models:
+  # ---------------------------------------------------------------- core dims
+  - name: dim_accounts
+    description: >
+      Agency dimension, current state, with the customer-lifecycle facts most
+      questions need alongside the attributes. Point-in-time attributes come from
+      int_account_scd — a dimension that restated itself whenever an agency
+      changed tier would make every historical report irreproducible.
+    columns:
+      - name: account_key
+        tests: [unique, not_null]
+      - name: contract_type
+        tests:
+          - accepted_values:
+              values: ['Municipal', 'Military', 'Land Management', 'State Agency', 'Utility']
+      - name: current_arr
+        description: ARR in the most recent month with data. Zero for prospects and churned agencies.
+
+  - name: dim_reps
+    description: Sales reps with quota and lifetime performance attached.
+    columns:
+      - name: rep_key
+        tests: [unique, not_null]
+
+  - name: dim_products
+    description: Module catalogue with the ARR each module currently carries.
+    columns:
+      - name: product_key
+        tests: [unique, not_null]
+
+  - name: dim_date
+    description: Calendar with fiscal-year columns. State and local fiscal years end 30 June, federal 30 September.
+    columns:
+      - name: date_key
+        tests: [unique, not_null]
+
+  - name: dim_metrics
+    description: >
+      The metric dictionary — one row per metric with a plain-English definition,
+      a technical definition, the formula, and explicit Includes/Excludes. Most
+      metric arguments are not about the formula, they are about what was in the
+      denominator, which is why those two columns exist.
+    columns:
+      - name: metric_key
+        tests: [unique, not_null]
+      - name: format_type
+        tests:
+          - accepted_values:
+              values: ['currency', 'percent', 'integer', 'days', 'ratio']
+      - name: plain_english_definition
+        tests: [not_null]
+      - name: technical_definition
+        tests: [not_null]
+      - name: includes
+        tests: [not_null]
+      - name: excludes
+        tests: [not_null]
+
+  # ---------------------------------------------------------------- gtm facts
+  - name: fct_opportunities
+    description: >
+      Grain: one opportunity. The workhorse fact — every dimension a deal can be
+      sliced by, plus the two population flags that keep win rate honest.
+    columns:
+      - name: opportunity_key
+        tests: [unique, not_null]
+      - name: account_key
+        tests:
+          - relationships:
+              to: ref('dim_accounts')
+              field: account_key
+      - name: is_conversion_measurable
+        description: >
+          Eligible to appear in a conversion rate: new business, lead-attributable,
+          and matured. Excludes the pre-window installed base, which is 100% won by
+          definition and would erase the foothold uplift if left in.
+        tests: [not_null]
+
+  - name: fct_opportunity_stage_history
+    description: "Grain: opportunity x stage. Stage velocity and the stall report."
+    columns:
+      - name: stage_history_key
+        tests: [unique, not_null]
+      - name: days_in_stage
+        tests: [not_null]
+
+  - name: fct_pipeline_snapshot
+    description: >
+      Grain: date x opportunity, daily, for every day a deal was open. Rebuilt from
+      the stage history, because a live opportunity table only knows where a deal
+      is now — you cannot reconstruct last Tuesday's pipeline from it.
+    columns:
+      - name: pipeline_snapshot_key
+        tests: [unique, not_null]
+
+  - name: fct_arr_snapshot
+    description: "Grain: account x month. The ARR fact everything financial reads from."
+    columns:
+      - name: arr_snapshot_key
+        tests: [unique, not_null]
+      - name: arr
+        tests: [not_null]
+
+  - name: fct_arr_movement
+    description: >
+      Grain: account x month. The ARR waterfall. The five movement columns are
+      mutually exclusive and sum exactly to net_change — proven by
+      assert_arr_movement_reconciles, not assumed.
+    columns:
+      - name: arr_movement_key
+        tests: [unique, not_null]
+      - name: movement_type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['New', 'Expansion', 'Contraction', 'Churn', 'Reactivation', 'Flat', 'Inactive']
+
+  - name: fct_retention_bridge
+    description: >
+      Grain: cohort month x dimension slice. Decomposes NRR into additive points of
+      expansion, contraction and churn, so "is retention healthy because of
+      expansion or low churn" is answerable in numbers, with a one-word verdict.
+    columns:
+      - name: retention_bridge_key
+        tests: [unique, not_null]
+      - name: retention_driver
+        tests:
+          - accepted_values:
+              values: ['expansion-led', 'churn-light', 'both', 'balanced', 'at-risk']
+      - name: sample_size
+        description: Cohort account count. A 100% NRR on three accounts is not a fact.
+        tests: [not_null]
+
+  - name: fct_funnel
+    description: "Grain: lead cohort month x contract type x foothold x source. Cumulative counts, so each stage divides cleanly into the prior one."
+    columns:
+      - name: funnel_key
+        tests: [unique, not_null]
+
+  - name: fct_segment_funnel
+    description: >
+      Grain: contract type x foothold. The base rates the forecast engine loads as
+      defaults. Thin cells fall back to the contract-type then global rate, and
+      fallback_used says which.
+    columns:
+      - name: segment_funnel_key
+        tests: [unique, not_null]
+      - name: fallback_used
+        tests:
+          - accepted_values:
+              values: ['none', 'contract_type', 'global']
+      - name: sample_size
+        tests: [not_null]
+
+  - name: fct_stage_conversion
+    description: >
+      Grain: contract type x foothold x stage. Carries both the one-step
+      transition_probability and the cumulative p_win_from_stage — confusing the
+      two is the classic way a weighted pipeline ends up wrong.
+    columns:
+      - name: stage_conversion_key
+        tests: [unique, not_null]
+      - name: p_win_from_stage
+        description: Probability a deal at this stage eventually closes won. What the weighted pipeline multiplies by.
+
+  - name: fct_pipeline_weighted
+    description: "Grain: open opportunity. Expected value of what is already in the pipeline, weighted by historical stage probability rather than rep judgement."
+    columns:
+      - name: opportunity_key
+        tests: [unique, not_null]
+      - name: p_win
+        tests: [not_null]
+
+  - name: fct_foothold
+    description: >
+      Grain: contract type. Turns the geographic network effect into two numbers —
+      foothold_uplift and pct_leads_with_foothold — both measured from the data.
+      Nothing downstream hard-codes an uplift.
+    columns:
+      - name: foothold_key
+        tests: [unique, not_null]
+
+  - name: fct_customer_acquisition
+    description: >
+      Grain: acquired account. Row-level CAC, so the costly acquisitions are
+      nameable. Sales cost is allocated evenly across a rep's wins in the month —
+      documented rather than precise, because there is no activity data to weight it.
+    columns:
+      - name: account_key
+        tests: [unique, not_null]
+
+  - name: fct_marketing_performance
+    description: "Grain: campaign x month. First-touch attributed, so it answers which campaigns create pipeline rather than which were nearest the finish line."
+    columns:
+      - name: marketing_performance_key
+        tests: [unique, not_null]
+
+  - name: fct_product_usage
+    description: >
+      Grain: account x month, driven by ARR rather than by the event stream — a
+      paying customer sending zero events is the loudest churn signal there is, and
+      it only appears because the grain is set this way.
+    columns:
+      - name: product_usage_key
+        tests: [unique, not_null]
+      - name: health_band
+        tests:
+          - accepted_values:
+              values: ['Healthy', 'Watch', 'At risk']
+
+  - name: fct_expansion_leaderboard
+    description: "Grain: customer account. Biggest and smallest expanders, ranked, with acquisition context attached."
+    columns:
+      - name: account_key
+        tests: [unique, not_null]
+      - name: account_trajectory
+        tests:
+          - accepted_values:
+              values: ['Growing', 'Grew then churned', 'Shrank then churned', 'Shrinking', 'Churned flat', 'Flat']
+
+exposures:
+  - name: gtm_dashboard
+    label: GTM Analytics Dashboard
+    type: dashboard
+    maturity: high
+    url: https://powervisualize.com/data-projects/gtm-analytics
+    description: >
+      The interactive dashboard: ARR waterfall, NRR/GRR trend and decomposition,
+      the Lead -> MQL -> SQL -> Opportunity -> Won funnel, pipeline coverage and
+      win rate, CAC efficiency tiles, product adoption, and the scenario planner.
+      Every tile drills by contract type, region, funding source, rep and time.
+    depends_on:
+      - ref('fct_arr_snapshot')
+      - ref('fct_arr_movement')
+      - ref('fct_retention_bridge')
+      - ref('fct_funnel')
+      - ref('fct_segment_funnel')
+      - ref('fct_opportunities')
+      - ref('fct_pipeline_snapshot')
+      - ref('fct_pipeline_weighted')
+      - ref('fct_customer_acquisition')
+      - ref('fct_marketing_performance')
+      - ref('fct_product_usage')
+      - ref('fct_foothold')
+      - ref('dim_accounts')
+      - ref('dim_reps')
+      - ref('dim_metrics')
+    owner:
+      name: Ryan Owens
+      email: rdo1278@gmail.com
+
+  - name: gtm_mcp_server
+    label: GTM Analytics MCP Server
+    type: application
+    maturity: high
+    description: >
+      Remote MCP server exposing the warehouse as governed, read-only tools for AI
+      agents: list_metrics, get_metric_definition, list_dimensions, query_metric,
+      drill_records, define_custom_metric, run_forecast, save_scenario. Agents
+      select a metric and whitelisted filters; they never write SQL. Used by the
+      in-app RyAgent chat and by external MCP clients.
+    depends_on:
+      - ref('dim_metrics')
+      - ref('fct_opportunities')
+      - ref('fct_opportunity_stage_history')
+      - ref('fct_arr_movement')
+      - ref('fct_retention_bridge')
+      - ref('fct_segment_funnel')
+      - ref('fct_stage_conversion')
+      - ref('fct_pipeline_weighted')
+      - ref('fct_expansion_leaderboard')
+    owner:
+      name: Ryan Owens
+      email: rdo1278@gmail.com

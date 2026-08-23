@@ -1,0 +1,250 @@
+version: 2
+
+models:
+  - name: stg_salesforce__accounts
+    description: >
+      Agencies, one row each, current state. Casing drift and whitespace from the
+      export are normalised so downstream models can group by contract_type
+      without a CASE statement.
+    columns:
+      - name: account_id
+        description: Salesforce Id. Primary key.
+        tests: [unique, not_null]
+      - name: contract_type
+        description: >
+          Municipal / Military / Land Management / State Agency / Utility. The
+          first-class segmentation dimension — conversion, cycle length, ACV,
+          expansion and churn all differ materially by contract type.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Municipal', 'Military', 'Land Management', 'State Agency', 'Utility']
+      - name: funding_source
+        description: Budget or Grant. Drives fiscal-year seasonality and renewal risk.
+        tests:
+          - accepted_values:
+              values: ['Budget', 'Grant']
+      - name: segment
+        tests:
+          - accepted_values:
+              values: ['Local', 'County', 'State', 'Federal']
+      - name: region
+        tests:
+          - accepted_values:
+              values: ['West', 'Mountain', 'Midwest', 'South', 'Northeast', 'Pacific']
+      - name: jurisdiction_id
+        description: Maps to raw_geo.jurisdiction. Powers the foothold model.
+        tests:
+          - relationships:
+              to: ref('stg_geo__jurisdictions')
+              field: jurisdiction_id
+
+  - name: stg_salesforce__opportunities
+    description: >
+      Deals. Amount arrives currency-formatted for some rows and as 0 / negative /
+      empty for a handful of broken ones; junk amounts are nulled rather than
+      dropped, because deleting the row would distort win rate. CloseDate is
+      exported in four different date formats and is null while a deal is open.
+    columns:
+      - name: opportunity_id
+        tests: [unique, not_null]
+      - name: account_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_salesforce__accounts')
+              field: account_id
+      - name: owner_id
+        tests:
+          - relationships:
+              to: ref('stg_salesforce__users')
+              field: rep_id
+      - name: stage_name
+        description: Ordered ladder Prospecting -> Qualification -> RFP/Proposal -> Pilot -> Legal/Procurement -> Closed Won/Lost.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Prospecting', 'Qualification', 'RFP/Proposal', 'Pilot',
+                       'Legal/Procurement', 'Closed Won', 'Closed Lost']
+      - name: opportunity_type
+        tests:
+          - accepted_values:
+              values: ['New Business', 'Expansion', 'Renewal']
+      - name: amount
+        description: ACV. Null where the source row carried a zero or negative amount.
+      - name: has_invalid_amount
+        description: True where the source amount was zero or negative — kept as a data-quality signal rather than silently discarded.
+
+  - name: stg_salesforce__opportunity_stage_history
+    description: >
+      Append-only stage-change log, deduped on change id (exports repeat rows when
+      a sync is retried). Everything about funnel conversion and time-in-stage is
+      reconstructed from this table.
+    columns:
+      - name: stage_change_id
+        tests: [unique, not_null]
+      - name: opportunity_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_salesforce__opportunities')
+              field: opportunity_id
+      - name: new_stage
+        tests:
+          - accepted_values:
+              values: ['Prospecting', 'Qualification', 'RFP/Proposal', 'Pilot',
+                       'Legal/Procurement', 'Closed Won', 'Closed Lost']
+
+  - name: stg_salesforce__account_changes
+    description: Effective-dated account attribute changes. The CDC feed int_account_scd turns into Type-2 history.
+    columns:
+      - name: change_id
+        tests: [unique, not_null]
+      - name: account_id
+        tests:
+          - relationships:
+              to: ref('stg_salesforce__accounts')
+              field: account_id
+      - name: effective_date
+        tests: [not_null]
+
+  - name: stg_salesforce__opportunity_contact_roles
+    columns:
+      - name: contact_role_id
+        tests: [unique, not_null]
+      - name: contact_role
+        tests:
+          - accepted_values:
+              values: ['Champion', 'Economic Buyer', 'Technical', 'End User']
+
+  - name: stg_salesforce__contacts
+    columns:
+      - name: contact_id
+        tests: [unique, not_null]
+
+  - name: stg_salesforce__users
+    description: Sales reps and deal owners.
+    columns:
+      - name: rep_id
+        tests: [unique, not_null]
+      - name: team
+        tests:
+          - accepted_values:
+              values: ['Enterprise Public Sector', 'Regional Government', 'Federal & Defense']
+
+  - name: stg_marketing__leads
+    description: >
+      Inbound leads. created_at is re-rendered as a bare date for roughly 30% of
+      rows by the exporting system; mql_at and sql_at are genuinely null for leads
+      that never qualified, and those nulls are the funnel denominator.
+    columns:
+      - name: lead_id
+        tests: [unique, not_null]
+      - name: created_at
+        tests: [not_null]
+      - name: lead_source
+        tests:
+          - accepted_values:
+              values: ['Referral', 'Conference', 'Webinar', 'Content', 'Outbound']
+      - name: converted_opportunity_id
+        description: Null for the ~82% of leads that never became a deal.
+        tests:
+          - relationships:
+              to: ref('stg_salesforce__opportunities')
+              field: opportunity_id
+
+  - name: stg_marketing__campaigns
+    columns:
+      - name: campaign_id
+        tests: [unique, not_null]
+
+  - name: stg_marketing__campaign_members
+    description: Lead-to-campaign membership, many per lead — which is what makes first- vs last-touch attribution a real choice.
+    columns:
+      - name: member_id
+        tests: [unique, not_null]
+      - name: lead_id
+        tests:
+          - relationships:
+              to: ref('stg_marketing__leads')
+              field: lead_id
+
+  - name: stg_marketing__ad_spend_daily
+    columns:
+      - name: spend_date
+        tests: [not_null]
+
+  - name: stg_billing__products
+    columns:
+      - name: product_code
+        tests: [unique, not_null]
+
+  - name: stg_billing__subscriptions
+    columns:
+      - name: subscription_id
+        tests: [unique, not_null]
+      - name: status
+        tests:
+          - accepted_values:
+              values: ['Active', 'Cancelled']
+
+  - name: stg_billing__subscription_line_items
+    description: >
+      Product-level, effective-dated subscription rows. A seat change ends one row
+      and opens another on the same date, which is what makes ARR at any past
+      month reconstructable without a snapshot.
+    columns:
+      - name: line_id
+        tests: [unique, not_null]
+      - name: account_id
+        tests:
+          - relationships:
+              to: ref('stg_salesforce__accounts')
+              field: account_id
+      - name: product_code
+        tests:
+          - relationships:
+              to: ref('stg_billing__products')
+              field: product_code
+      - name: effective_date
+        tests: [not_null]
+      - name: change_reason
+        tests:
+          - accepted_values:
+              values: ['New Business', 'Module Added', 'Seat Increase', 'Seat Reduction', 'Reactivation']
+
+  - name: stg_product__usage_events
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: account_id
+        tests: [not_null]
+
+  - name: stg_ops__quotas
+    columns:
+      - name: quota_id
+        tests: [unique, not_null]
+      - name: rep_id
+        tests:
+          - relationships:
+              to: ref('stg_salesforce__users')
+              field: rep_id
+
+  - name: stg_ops__sales_expense_monthly
+    columns:
+      - name: expense_month
+        tests: [unique, not_null]
+
+  - name: stg_geo__jurisdictions
+    columns:
+      - name: jurisdiction_id
+        tests: [unique, not_null]
+
+  - name: stg_geo__jurisdiction_adjacency
+    description: Symmetric neighbour edge list — every (a, b) also appears as (b, a).
+    columns:
+      - name: jurisdiction_id
+        tests:
+          - relationships:
+              to: ref('stg_geo__jurisdictions')
+              field: jurisdiction_id

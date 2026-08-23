@@ -1,0 +1,60 @@
+name: 'gtm_warehouse'
+version: '1.0.0'
+config-version: 2
+
+profile: 'gtm_warehouse'
+
+model-paths: ['models']
+analysis-paths: ['analyses']
+test-paths: ['tests']
+seed-paths: ['seeds']
+macro-paths: ['macros']
+snapshot-paths: ['snapshots']
+
+target-path: 'target'
+clean-targets:
+  - 'target'
+  - 'dbt_packages'
+
+models:
+  gtm_warehouse:
+    # Staging is a thin, cheap rename/cast layer — views, never materialised.
+    staging:
+      +materialized: view
+      +schema: staging
+    # Silver holds the joins and the business logic. Tables, because several of
+    # these are read many times downstream and re-running the window functions
+    # per reference is wasteful.
+    intermediate:
+      +materialized: table
+      +schema: intermediate
+    marts:
+      +materialized: table
+      +schema: marts
+      core:
+        +schema: marts
+      gtm:
+        +schema: marts
+
+seeds:
+  gtm_warehouse:
+    +schema: marts
+    metric_definitions:
+      +column_types:
+        metric_key: varchar
+
+snapshots:
+  gtm_warehouse:
+    +target_schema: gtm_snapshots
+
+vars:
+  # Everything time-relative keys off this so the project is reproducible: set it
+  # to the generator's GTM_END_DATE to freeze the warehouse in place.
+  analysis_end_date: "{{ modules.datetime.date.today().isoformat() }}"
+  # Start of the date spine. Must precede the oldest source date — the installed
+  # base the window opens with was won before the two-year marketing window.
+  spine_start_date: "2022-01-01"
+  # An opportunity only counts toward measured conversion once it has had time to
+  # resolve. Losses exit early and wins take the full cycle, so including fresh
+  # deals biases every win rate downward. See docs/architecture.md.
+  maturity_multiplier: 1.6

@@ -1,0 +1,117 @@
+version: 2
+
+models:
+  - name: int_date_spine
+    description: Dense day/month calendar. Everything that needs a row per period even when nothing happened densifies against this.
+    columns:
+      - name: date_day
+        tests: [unique, not_null]
+
+  - name: int_account_scd
+    description: >
+      Type-2 account history, derived from the CDC change log with window
+      functions. This is where "history comes from change logs, not snapshots"
+      actually happens — a snapshot started today could only capture change from
+      today forward.
+    columns:
+      - name: account_version_key
+        tests: [unique, not_null]
+      - name: account_id
+        tests: [not_null]
+      - name: valid_from
+        tests: [not_null]
+
+  - name: int_opportunity_stage_history
+    description: >
+      One row per opportunity per stage occupied, with time-in-stage. The opening
+      Prospecting row is synthesised from the created date — the change log only
+      records transitions, so without it every deal loses its first stage.
+    columns:
+      - name: stage_history_key
+        tests: [unique, not_null]
+
+  - name: int_opportunity_enriched
+    description: >
+      Wide opportunity model: deal x agency x rep x buying committee x foothold.
+      Account attributes are joined as of close date from the Type-2 history, not
+      from the current record.
+    columns:
+      - name: opportunity_id
+        tests: [unique, not_null]
+
+  - name: int_contact_roles
+    description: The buying committee per opportunity. Deals with an engaged economic buyer close materially better.
+    columns:
+      - name: opportunity_id
+        tests: [unique, not_null]
+
+  - name: int_customer_windows
+    description: When each agency was a live paying customer. Derived from line items, because an account can hold overlapping subscriptions.
+    columns:
+      - name: account_id
+        tests: [unique, not_null]
+
+  - name: int_foothold
+    description: >
+      Time-aware neighbour-customer count, for both leads and opportunities.
+      Measuring leads separately is essential — inheriting the flag from a
+      converted opportunity would force every upstream funnel rate for footholded
+      leads to exactly 100%.
+    columns:
+      - name: entity_type
+        tests:
+          - accepted_values:
+              values: ['lead', 'opportunity']
+
+  - name: int_funnel_events
+    description: >
+      The funnel spine, one row per lead, carrying lead source through to the won
+      deal. Unconverted leads stay in the table with null opportunity fields — they
+      are the denominator, and dropping them is the most common way funnel
+      conversion gets overstated.
+    columns:
+      - name: lead_id
+        tests: [unique, not_null]
+
+  - name: int_account_arr_monthly
+    description: >
+      Account-month ARR. Product detail stops here. The effective-date join
+      boundaries are the whole trick: get either wrong and every change month
+      double-counts or drops the account, producing phantom expansion or churn.
+    columns:
+      - name: arr
+        tests: [not_null]
+
+  - name: int_arr_movement
+    description: >
+      The ARR waterfall engine. Densified from each account's first ARR month so
+      churn actually produces a row — an account that simply stops appearing is
+      the single most common reason an ARR bridge fails to tie out.
+    columns:
+      - name: arr_movement_key
+        tests: [unique, not_null]
+
+  - name: int_marketing_attribution
+    description: >
+      First-touch and last-touch campaign attribution with lead-level cost. First
+      touch is the documented default for CAC; last touch is computed alongside so
+      the two can be compared rather than argued about.
+    columns:
+      - name: lead_id
+        tests: [unique, not_null]
+
+  - name: int_product_adoption
+    description: >
+      Account-month adoption and health score. Momentum against the trailing three
+      months is what makes the score predictive — usage decays for months before a
+      non-renewal, so a score built only on utilisation stays green until the
+      account is already gone.
+    columns:
+      - name: adoption_key
+        tests: [unique, not_null]
+
+  - name: int_region_hierarchy
+    description: Agency to jurisdiction to region rollup, plus neighbourhood penetration for land-and-expand.
+    columns:
+      - name: account_id
+        tests: [unique, not_null]

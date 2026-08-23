@@ -1,0 +1,26 @@
+# secrets
+.env
+.env.local
+dbt/gtm_warehouse/profiles.yml
+cube/.env
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# dbt
+dbt/gtm_warehouse/target/
+dbt/gtm_warehouse/dbt_packages/
+dbt/gtm_warehouse/logs/
+.user.yml
+
+# generator output
+data_generator/out/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,87 @@
+version: 2
+
+sources:
+  - name: raw_salesforce
+    description: >
+      CRM export. Salesforce-shaped: `Id` primary keys, `CamelCase` fields,
+      `__c` suffixes on custom fields, everything landed as text.
+    schema: raw_salesforce
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 26, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: account
+        description: One row per agency we sell to. Current state only — history lives in `account_change_log`.
+      - name: account_change_log
+        description: >
+          Effective-dated attribute changes (segment, tier, funding source). This is the
+          CDC feed `int_account_scd` turns into Type-2 history; it deliberately carries no
+          valid_from/valid_to of its own.
+      - name: opportunity
+        description: One row per deal. `CloseDate` is null while a deal is open and arrives in mixed date formats when it is not.
+      - name: opportunity_field_history
+        description: >
+          Append-only stage-change log, one row per StageName transition. Everything about
+          funnel conversion and time-in-stage is reconstructed from this.
+      - name: opportunity_contact_role
+        description: Which contacts were attached to a deal and in what role — the buying committee.
+      - name: contact
+        description: Agency contacts.
+      - name: user
+        description: Sales reps and deal owners.
+
+  - name: raw_marketing
+    description: Marketing platform export. `snake_case`, nullable, some dates rendered as free text.
+    schema: raw_marketing
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 26, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: leads
+        description: Inbound leads with MQL/SQL timestamps and the opportunity they converted into (if any).
+      - name: campaigns
+      - name: campaign_members
+        description: Lead-to-campaign membership, many per lead — which is what makes first- vs last-touch a real choice.
+      - name: ad_spend_daily
+
+  - name: raw_billing
+    description: Billing / subscription export. Product-level and effective-dated.
+    schema: raw_billing
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 26, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: products
+      - name: subscriptions
+      - name: subscription_line_items
+        description: >
+          One row per module per version. A seat change ends the old row and starts a new
+          one, so ARR at any past date is reconstructable without a snapshot.
+
+  - name: raw_product
+    schema: raw_product
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 26, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: usage_events
+        description: Event-shaped product usage. Feeds adoption breadth, active users and the health score.
+
+  - name: raw_ops
+    schema: raw_ops
+    loaded_at_field: _loaded_at
+    tables:
+      - name: quotas
+      - name: sales_expense_monthly
+
+  - name: raw_geo
+    schema: raw_geo
+    loaded_at_field: _loaded_at
+    tables:
+      - name: jurisdiction
+      - name: jurisdiction_adjacency
+        description: Symmetric neighbour edge list. The substrate of the foothold model.
