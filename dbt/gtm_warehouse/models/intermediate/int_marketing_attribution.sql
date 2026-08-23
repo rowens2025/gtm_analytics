@@ -8,9 +8,18 @@
 -- Last touch is computed alongside so the two can be compared rather than
 -- argued about; neither is "right", but only one can be the default.
 --
--- Cost per lead is a campaign's spend divided by the leads that touched it, so a
--- lead touched by three campaigns carries the cost of whichever one is being
--- credited, not the sum of all three (which would triple-count spend).
+-- **Cost allocation must conserve spend.** A campaign's budget is divided by the
+-- leads it *originated* (where it was the first touch), not by every lead it
+-- touched. Dividing by all touches and then charging only the first-touch leads
+-- silently drops the majority of every campaign's budget: a campaign that is
+-- first touch for a third of the leads it reaches would have two-thirds of its
+-- spend disappear, and campaign ROI comes out roughly three times too flattering.
+--
+-- With this allocation, summing attributed_marketing_cost over all leads returns
+-- total campaign spend exactly — apart from campaigns that were never anyone's
+-- first touch, whose spend first-touch attribution genuinely cannot assign.
+-- Those are surfaced rather than buried (see the unattributed flag below); that
+-- is a real property of the attribution model, not a bug to paper over.
 
 with members as (
 
@@ -49,6 +58,20 @@ touches as (
 
 ),
 
+-- How many leads each campaign originated, and how many it closed out. These are
+-- the two denominators — one per attribution model.
+touch_counts as (
+
+    select
+        campaign_id,
+        count(*) filter (where first_touch_rank = 1)         as first_touch_leads,
+        count(*) filter (where last_touch_rank = 1)          as last_touch_leads,
+        count(*)                                             as leads_touched
+    from touches
+    group by campaign_id
+
+),
+
 campaign_cost as (
 
     select
@@ -56,17 +79,26 @@ campaign_cost as (
         c.campaign_name,
         c.channel,
         c.spend,
-        count(distinct m.lead_id)                            as leads_touched,
-        c.spend / nullif(count(distinct m.lead_id), 0)       as cost_per_lead
+        coalesce(tc.leads_touched, 0)                        as leads_touched,
+        coalesce(tc.first_touch_leads, 0)                    as first_touch_leads,
+        coalesce(tc.last_touch_leads, 0)                     as last_touch_leads,
+        -- Spend over originated leads: this is what makes the total conserve.
+        c.spend / nullif(tc.first_touch_leads, 0)            as first_touch_cost_per_lead,
+        c.spend / nullif(tc.last_touch_leads, 0)             as last_touch_cost_per_lead,
+        coalesce(tc.first_touch_leads, 0) = 0                as spend_unattributable_first_touch
     from campaigns c
-    left join members m on m.campaign_id = c.campaign_id
-    group by c.campaign_id, c.campaign_name, c.channel, c.spend
+    left join touch_counts tc on tc.campaign_id = c.campaign_id
 
 ),
 
 first_touch as (
 
-    select t.lead_id, t.campaign_id, cc.campaign_name, cc.channel, cc.cost_per_lead
+    select
+        t.lead_id,
+        t.campaign_id,
+        cc.campaign_name,
+        cc.channel,
+        cc.first_touch_cost_per_lead as cost_per_lead
     from touches t
     join campaign_cost cc using (campaign_id)
     where t.first_touch_rank = 1
@@ -75,7 +107,12 @@ first_touch as (
 
 last_touch as (
 
-    select t.lead_id, t.campaign_id, cc.campaign_name, cc.channel, cc.cost_per_lead
+    select
+        t.lead_id,
+        t.campaign_id,
+        cc.campaign_name,
+        cc.channel,
+        cc.last_touch_cost_per_lead as cost_per_lead
     from touches t
     join campaign_cost cc using (campaign_id)
     where t.last_touch_rank = 1

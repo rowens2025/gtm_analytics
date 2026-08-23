@@ -272,12 +272,14 @@ m("stage_conversion", "Stage Conversion", "Pipeline",
   "stage", "fct_stage_conversion")
 
 m("sales_cycle_days", "Sales Cycle Length", "Pipeline",
-  "How long a deal takes from creation to close, in days.",
-  "Mean days between opportunity created date and close date for closed deals.",
-  "avg(close_date - created_date) where is_closed",
-  "Total days from creation to close", "Number of closed deals", "days",
-  "Closed deals, won or lost.",
-  "Open deals, which have no close date - including them would understate the true cycle.",
+  "How long it takes to land a customer, from opportunity created to won.",
+  "Mean days between opportunity created date and close date, on won new-business deals.",
+  "avg(close_date - created_date) where is_won and is_new_business",
+  "Total days from creation to win", "Number of won new-business deals", "days",
+  "Won new-business deals.",
+  "Losses, which exit the funnel early - a deal killed in Prospecting after three weeks is not a three-week "
+  "sales cycle, and including them roughly halves the figure. Also renewals and expansions, which close in "
+  "weeks, and open deals, which have no close date. This matches the cycle length the forecast engine uses.",
   "segment x period", "fct_opportunities")
 
 m("avg_cycle_days", "Average Cycle Days by Segment", "Pipeline",
