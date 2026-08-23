@@ -26,11 +26,11 @@ def m(key, name, family, plain, tech, formula, num, den, fmt, inc, exc, grain, s
       avail=True, caveat="", ctx=""):
     """Two different kinds of note, kept apart on purpose.
 
-    caveat (reliability_note) — how much to trust the number. Populated where the
+    caveat (reliability_note). How much to trust the number. Populated where the
         inputs are modelling choices rather than measurements, which is exactly
         the set of metrics people quote most confidently.
 
-    ctx (business_context) — when this is the right metric to look at, which
+    ctx (business_context). When this is the right metric to look at, which
         go-to-market motion it suits, and what it should be read beside. A metric
         can be perfectly reliable and still be the wrong question: NRR is precise
         and near-useless for a business that sells its whole footprint up front.
