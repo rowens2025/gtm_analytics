@@ -16,14 +16,21 @@ COLS = [
     "metric_key", "metric_name", "metric_family", "plain_english_definition",
     "technical_definition", "formula", "numerator_description", "denominator_description",
     "format_type", "includes", "excludes", "grain", "source_model", "is_available",
+    "reliability_note",
 ]
 
 METRICS: list[dict] = []
 
 
-def m(key, name, family, plain, tech, formula, num, den, fmt, inc, exc, grain, src, avail=True):
+def m(key, name, family, plain, tech, formula, num, den, fmt, inc, exc, grain, src,
+      avail=True, caveat=""):
+    """caveat: why this number deserves less trust than its precision suggests.
+
+    Not every metric needs one. The ones that do are the metrics whose inputs are
+    modelling choices rather than measurements — and those are exactly the
+    metrics people quote most confidently."""
     METRICS.append(dict(zip(COLS, [key, name, family, plain, tech, formula, num, den, fmt,
-                                   inc, exc, grain, src, str(avail).lower()])))
+                                   inc, exc, grain, src, str(avail).lower(), caveat])))
 
 
 # --------------------------------------------------------------------------
@@ -398,7 +405,12 @@ m("cac", "Customer Acquisition Cost", "Efficiency",
   "Total sales and marketing expense", "New customers acquired", "currency",
   "Fully loaded sales and marketing spend: headcount, programmes, campaigns.",
   "Expansion into existing accounts - that spend buys growth, not acquisition.",
-  "period", "fct_customer_acquisition")
+  "period", "fct_customer_acquisition", True,
+  "The number is only as good as its allocation rule. Marketing cost is attributed first-touch; sales cost is "
+  "split evenly across a rep's wins that month. Both are defensible and neither is exact. Per-customer CAC "
+  "therefore sums to less than period CAC, because the cost of deals that were lost is not pushed onto the "
+  "winners - use period CAC (spend / new logos) for board reporting and the per-customer figure for finding "
+  "outliers.")
 
 m("cac_by_customer", "CAC by Customer", "Efficiency",
   "What each individual customer cost us to win - so the expensive ones can be named.",
@@ -407,7 +419,9 @@ m("cac_by_customer", "CAC by Customer", "Efficiency",
   "Marketing cost of the first-touch campaign plus allocated sales expense", "N/A", "currency",
   "First-touch campaign cost and a share of the acquiring rep's period sales expense.",
   "Costs of deals that were never won, which are absorbed into period CAC instead.",
-  "account", "fct_customer_acquisition")
+  "account", "fct_customer_acquisition", True,
+  "Useful for ranking, misleading as an absolute. A customer looks expensive partly because of when it closed "
+  "and how many other deals that rep happened to win that month.")
 
 m("cac_payback_months", "CAC Payback Period", "Efficiency",
   "How many months of a customer's revenue it takes to earn back what we spent winning them.",
@@ -416,7 +430,9 @@ m("cac_payback_months", "CAC Payback Period", "Efficiency",
   "Customer acquisition cost", "Monthly gross profit from the new ARR", "integer",
   "The same cost scope as CAC, and gross margin on the acquired ARR.",
   "Expansion revenue that arrives later - payback is measured on the landed ARR.",
-  "account or period", "fct_customer_acquisition")
+  "account or period", "fct_customer_acquisition", True,
+  "Inherits CAC's allocation caveat, and assumes a 78% gross margin that is stated rather than derived from a "
+  "P&L. Ignoring expansion makes it conservative, which is the safer direction to be wrong in.")
 
 m("ltv", "Lifetime Value", "Efficiency",
   "The total gross profit we expect from a customer over their whole life with us.",
@@ -425,15 +441,30 @@ m("ltv", "Lifetime Value", "Efficiency",
   "Expected lifetime gross profit", "N/A", "currency",
   "Recurring gross profit over the expected lifetime.",
   "One-off services revenue, and any terminal value beyond the modelled horizon.",
-  "segment", "fct_customer_acquisition")
+  "segment", "fct_customer_acquisition", True,
+  "An assumption, not a measurement. Expected lifetime is the reciprocal of an observed churn rate, so it "
+  "inherits every weakness of that rate - most sharply for young or low-churn segments, where too little time "
+  "has passed to observe the churn that will eventually happen.")
 
 m("ltv_to_cac", "LTV to CAC Ratio", "Efficiency",
-  "How many dollars of lifetime value each acquisition dollar buys. Three to one or better is healthy.",
-  "Lifetime value divided by customer acquisition cost, at the same scope.",
+  "How many dollars of lifetime value each acquisition dollar buys. Three to one or better is the usual benchmark.",
+  "Lifetime value divided by customer acquisition cost, at the same scope. LTV here is average first-year ARR "
+  "times gross margin divided by the segment's annual logo churn rate; CAC is the average total acquisition cost "
+  "per won customer.",
   "ltv / cac", "Lifetime value", "Customer acquisition cost", "ratio",
   "The scopes of LTV and CAC, which must match.",
   "Mismatched scopes - segment LTV over blended CAC is the classic way this metric flatters itself.",
-  "segment", "fct_customer_acquisition")
+  "segment", "fct_customer_acquisition", True,
+  "Treat as directional, not precise, and prefer NRR when the two disagree. Neither input is measured: "
+  "CAC depends on how sales cost is allocated (here, evenly across a rep's wins in the month - a documented "
+  "choice, not a fact), and LTV is an assumption about churn compounded by an assumed gross margin. Both are "
+  "gameable in the same direction. The failure mode is arithmetic, not dishonest: a segment with near-zero "
+  "observed churn implies a near-infinite lifetime, so this model caps expected lifetime at 5 years. "
+  "Without that cap the same data reported Military at 182x, Utility at 74x and Municipal at 9x - a ranking of "
+  "which segment is youngest, not which is most profitable. Capped, it reads Military 15x to Municipal 4x. "
+  "Short-tenure segments also understate churn simply because their customers have had less time to leave. "
+  "NRR is the more robust read on the same underlying question because it is measured on a fixed cohort of "
+  "actual revenue, with nothing assumed.")
 
 m("magic_number", "Magic Number", "Efficiency",
   "How efficiently sales and marketing spend converts into new revenue. Above 0.75 is good.",
@@ -442,7 +473,10 @@ m("magic_number", "Magic Number", "Efficiency",
   "Net new ARR this quarter", "Sales and marketing spend last quarter", "ratio",
   "All net new ARR including expansion.",
   "Same-quarter spend - the lag is the whole point of the metric.",
-  "quarter", "fct_arr_movement")
+  "quarter", "fct_arr_movement", True,
+  "The one-quarter lag is a convention, not a measured lead time. With a 120-210 day sales cycle depending on "
+  "segment, much of a quarter's spend lands revenue two or three quarters out, so this reads low in a growth "
+  "phase and high when spend is cut.")
 
 m("rule_of_40", "Rule of 40", "Efficiency",
   "Growth rate plus profit margin. Forty or above is the benchmark for a healthy software business.",

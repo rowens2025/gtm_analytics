@@ -28,6 +28,10 @@ select
     grain,
     source_model,
     is_available,
+    -- Why a number deserves less trust than its precision implies. Populated only
+    -- where the inputs are modelling choices rather than measurements — which is
+    -- exactly the set of metrics people quote most confidently.
+    nullif(reliability_note, '')                            as reliability_note,
     false                                                   as is_custom,
     'curated'                                               as origin
 from {{ ref('metric_definitions') }}
