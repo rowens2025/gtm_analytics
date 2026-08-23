@@ -1,0 +1,129 @@
+views:
+  # ==========================================================================
+  # The views a BI tool or an agent should actually query.
+  #
+  # Cubes model the warehouse; views model the questions. A view flattens a join
+  # path into one namespace so a consumer asks for `gtm_pipeline.win_rate` by
+  # `gtm_pipeline.contract_type` without needing to know that win rate lives on
+  # the opportunities cube and region comes from the accounts dimension.
+  # ==========================================================================
+
+  - name: gtm_pipeline
+    description: >
+      Deals, bookings and win rate, sliceable by agency, rep and foothold. The
+      default view behind the pipeline half of the dashboard.
+    cubes:
+      - join_path: opportunities
+        includes:
+          - opportunity_name
+          - stage_name
+          - opportunity_type
+          - procurement_type
+          - lead_source
+          - contract_type
+          - segment
+          - region
+          - funding_source
+          - tier
+          - has_foothold
+          - foothold_strength
+          - has_champion
+          - has_economic_buyer
+          - has_full_buying_committee
+          - is_won
+          - is_closed
+          - is_open
+          - created_date
+          - close_date
+          - created_month
+          - close_month
+          - count
+          - bookings
+          - pipeline_created
+          - open_pipeline
+          - avg_acv
+          - won_deals
+          - lost_deals
+          - win_rate
+          - sample_size
+          - avg_sales_cycle_days
+          - renewal_rate
+      - join_path: opportunities.accounts
+        includes:
+          - account_name
+          - jurisdiction_name
+          - billing_state
+          - health_band
+      - join_path: opportunities.reps
+        includes:
+          - rep_name
+          - team
+
+  - name: gtm_revenue
+    description: >
+      ARR, the movement waterfall and customer counts. Everything the revenue half
+      of the dashboard reads.
+    cubes:
+      - join_path: arr_movement
+        includes:
+          - movement_type
+          - contract_type
+          - segment
+          - region
+          - funding_source
+          - month
+          - new_arr
+          - expansion_arr
+          - contraction_arr
+          - churned_arr
+          - reactivation_arr
+          - net_new_arr
+          - new_logos
+          - churned_logos
+          - active_accounts
+          - logo_churn
+      - join_path: arr_movement.accounts
+        includes:
+          - account_name
+          - tier
+          - health_band
+          - is_active_customer
+
+  - name: gtm_retention
+    description: >
+      NRR and GRR with their decomposition into expansion, contraction and churn
+      points, plus the one-word driver verdict. Query with a slice_type filter to
+      pick the grain.
+    cubes:
+      - join_path: retention_bridge
+        includes: "*"
+
+  - name: gtm_funnel
+    description: Lead-cohort funnel counts and conversion rates.
+    cubes:
+      - join_path: funnel
+        includes: "*"
+
+  - name: gtm_efficiency
+    description: Acquisition cost, payback and campaign performance per customer.
+    cubes:
+      - join_path: customer_acquisition
+        includes: "*"
+
+  - name: gtm_forecast_inputs
+    description: >
+      The historical base rates the forecast engine loads as its defaults —
+      segment conversion, ACV, cycle length and the measured foothold uplift.
+      Exposed as its own view so the engine has one stable contract to read.
+    cubes:
+      - join_path: segment_funnel
+        includes: "*"
+
+  - name: metric_catalog
+    description: >
+      The metric dictionary. What an agent reads to answer "what does this metric
+      mean, and what's excluded from it" through the same interface it uses to
+      fetch numbers.
+    cubes:
+      - join_path: metrics
+        includes: "*"

@@ -1,0 +1,269 @@
+cubes:
+  # ==========================================================================
+  # The acquisition funnel: Lead -> MQL -> SQL -> Opportunity -> Won.
+  #
+  # Cohorted by when the lead arrived, not by when each step happened. A funnel
+  # reported by event month mixes this month's leads with last quarter's wins,
+  # and the conversion percentages stop meaning anything.
+  # ==========================================================================
+  - name: funnel
+    sql_table: gtm_marts.fct_funnel
+    data_source: default
+    description: Lead-cohort funnel counts and conversion rates.
+
+    dimensions:
+      - name: id
+        sql: funnel_key
+        type: string
+        primary_key: true
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+      - name: lead_source
+        sql: lead_source
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: lead_month
+        sql: lead_month
+        type: time
+
+    measures:
+      # Counts are cumulative by construction, so each divides into the prior one.
+      - name: leads
+        sql: leads
+        type: sum
+      - name: mqls
+        title: MQLs
+        sql: mqls
+        type: sum
+      - name: sqls
+        title: SQLs
+        sql: sqls
+        type: sum
+      - name: opportunities
+        sql: opportunities
+        type: sum
+      - name: wins
+        sql: wins
+        type: sum
+
+      - name: lead_to_mql
+        title: Lead to MQL
+        sql: "{mqls}::numeric / NULLIF({leads}, 0)"
+        type: number
+        format: percent
+      - name: mql_to_sql
+        title: MQL to SQL
+        sql: "{sqls}::numeric / NULLIF({mqls}, 0)"
+        type: number
+        format: percent
+      - name: sql_to_opportunity
+        title: SQL to Opportunity
+        sql: "{opportunities}::numeric / NULLIF({sqls}, 0)"
+        type: number
+        format: percent
+      - name: opportunity_to_won
+        title: Opportunity to Won
+        sql: "{wins}::numeric / NULLIF({opportunities}, 0)"
+        type: number
+        format: percent
+      - name: lead_to_won
+        title: Lead to Won
+        sql: "{wins}::numeric / NULLIF({leads}, 0)"
+        type: number
+        format: percent
+        description: End to end. The product of every step above.
+
+      - name: won_amount
+        sql: won_amount
+        type: sum
+        format: currency
+      - name: pipeline_amount
+        sql: pipeline_amount
+        type: sum
+        format: currency
+
+    pre_aggregations:
+      - name: funnel_by_month_and_segment
+        measures: [leads, mqls, sqls, opportunities, wins, won_amount, pipeline_amount]
+        dimensions: [contract_type, has_foothold, lead_source, region, funding_source]
+        time_dimension: lead_month
+        granularity: month
+        refresh_key:
+          every: 1 hour
+
+  # ==========================================================================
+  # Segment base rates — what the forecast engine loads as its defaults.
+  # ==========================================================================
+  - name: segment_funnel
+    sql_table: gtm_marts.fct_segment_funnel
+    data_source: default
+    description: >
+      Conversion, ACV and cycle length per contract type and foothold state. Thin
+      cells fall back to the contract-type then global rate; fallback_used says
+      which, and sample_size is always available.
+
+    dimensions:
+      - name: id
+        sql: segment_funnel_key
+        type: string
+        primary_key: true
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+      - name: fallback_used
+        sql: fallback_used
+        type: string
+      - name: is_reliable
+        sql: is_reliable
+        type: boolean
+
+    measures:
+      - name: win_rate
+        sql: win_rate
+        type: avg
+        format: percent
+      - name: lead_to_mql
+        sql: lead_to_mql
+        type: avg
+        format: percent
+      - name: mql_to_sql
+        sql: mql_to_sql
+        type: avg
+        format: percent
+      - name: sql_to_opportunity
+        sql: sql_to_opportunity
+        type: avg
+        format: percent
+      - name: opportunity_to_won
+        sql: opportunity_to_won
+        type: avg
+        format: percent
+      - name: lead_to_won
+        sql: lead_to_won
+        type: avg
+        format: percent
+      - name: avg_acv
+        sql: avg_acv
+        type: avg
+        format: currency
+      - name: avg_cycle_days
+        sql: avg_cycle_days
+        type: avg
+      - name: sample_size
+        sql: sample_size
+        type: sum
+
+  # ==========================================================================
+  # Stage-level base rates.
+  #
+  # transition_probability and p_win_from_stage are different things and both are
+  # exposed on purpose — see the descriptions. Multiplying open pipeline by the
+  # one-step transition rate is a classic and expensive forecasting mistake.
+  # ==========================================================================
+  - name: stage_conversion
+    sql_table: gtm_marts.fct_stage_conversion
+    data_source: default
+    description: Stage-to-stage conversion and cumulative win probability, by contract type and foothold.
+
+    dimensions:
+      - name: id
+        sql: stage_conversion_key
+        type: string
+        primary_key: true
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+      - name: stage_from
+        sql: stage_from
+        type: string
+      - name: stage_to
+        sql: stage_to
+        type: string
+      - name: stage_order
+        sql: stage_order
+        type: number
+      - name: is_reliable
+        sql: is_reliable
+        type: boolean
+
+    measures:
+      - name: transition_probability
+        sql: transition_probability
+        type: avg
+        format: percent
+        description: One step only — of the deals that reached this stage, the share that moved to the next.
+      - name: p_win_from_stage
+        title: P(win) from Stage
+        sql: p_win_from_stage
+        type: avg
+        format: percent
+        description: >
+          Cumulative — of the deals that reached this stage, the share that
+          eventually closed won. This is what a weighted pipeline multiplies by.
+      - name: avg_days_in_stage
+        sql: avg_days_in_stage
+        type: avg
+      - name: reached_count
+        sql: reached_count
+        type: sum
+      - name: sample_size
+        sql: sample_size
+        type: sum
+
+  # ==========================================================================
+  # The geographic network effect, measured.
+  # ==========================================================================
+  - name: foothold
+    sql_table: gtm_marts.fct_foothold
+    data_source: default
+    description: >
+      Foothold uplift and footholded-lead share per contract type. Both are
+      measured from the modelled data — nothing hard-codes an uplift, so if the
+      effect were not real this would report ~1.0x.
+
+    dimensions:
+      - name: contract_type
+        sql: foothold_key
+        type: string
+        primary_key: true
+      - name: is_reliable
+        sql: is_reliable
+        type: boolean
+
+    measures:
+      - name: foothold_uplift
+        title: Foothold Uplift
+        sql: foothold_uplift
+        type: avg
+        description: p(win | foothold) / p(win | no foothold).
+      - name: pct_leads_with_foothold
+        title: Share of Leads with a Foothold
+        sql: pct_leads_with_foothold
+        type: avg
+        format: percent
+      - name: win_rate_with_foothold
+        sql: win_rate_with_foothold
+        type: avg
+        format: percent
+      - name: win_rate_without_foothold
+        sql: win_rate_without_foothold
+        type: avg
+        format: percent
+      - name: sample_size
+        sql: sample_size
+        type: sum

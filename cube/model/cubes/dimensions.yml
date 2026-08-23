@@ -1,0 +1,227 @@
+cubes:
+  # ==========================================================================
+  # Shared dimensions. Joined from the fact cubes rather than duplicated onto
+  # them, so an attribute added here becomes sliceable everywhere at once.
+  # ==========================================================================
+  - name: accounts
+    sql_table: gtm_marts.dim_accounts
+    data_source: default
+    description: Agencies, current state, with lifecycle and health attached.
+
+    dimensions:
+      - name: account_key
+        sql: account_key
+        type: string
+        primary_key: true
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: segment
+        sql: segment
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: billing_state
+        sql: billing_state
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: tier
+        sql: tier
+        type: string
+      - name: jurisdiction_name
+        sql: jurisdiction_name
+        type: string
+      - name: is_customer
+        sql: is_customer
+        type: boolean
+      - name: is_active_customer
+        sql: is_active_customer
+        type: boolean
+      - name: health_band
+        sql: current_health_band
+        type: string
+      - name: first_live_date
+        sql: first_live_date
+        type: time
+
+    measures:
+      - name: count
+        type: count
+      - name: customers
+        sql: account_key
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_active_customer"
+      - name: current_arr
+        sql: current_arr
+        type: sum
+        format: currency
+      - name: avg_tenure_days
+        sql: tenure_days
+        type: avg
+      - name: neighbourhood_penetration
+        sql: neighbourhood_penetration
+        type: avg
+        format: percent
+        description: Share of an agency's neighbouring jurisdictions that are already customers.
+
+  - name: reps
+    sql_table: gtm_marts.dim_reps
+    data_source: default
+    description: Sales reps with quota and lifetime performance.
+
+    dimensions:
+      - name: rep_key
+        sql: rep_key
+        type: string
+        primary_key: true
+      - name: rep_name
+        sql: rep_name
+        type: string
+      - name: team
+        sql: team
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: is_active
+        sql: is_active
+        type: boolean
+
+    measures:
+      - name: count
+        type: count
+      - name: quota
+        sql: lifetime_quota
+        type: sum
+        format: currency
+      - name: bookings
+        sql: lifetime_bookings
+        type: sum
+        format: currency
+      - name: open_pipeline
+        sql: open_pipeline
+        type: sum
+        format: currency
+      - name: quota_attainment
+        title: Quota Attainment
+        sql: "{bookings} / NULLIF({quota}, 0)"
+        type: number
+        format: percent
+      - name: pipeline_coverage
+        title: Pipeline Coverage
+        sql: "{open_pipeline} / NULLIF({quota}, 0)"
+        type: number
+        description: Open pipeline per dollar of quota. Around 3x is the usual comfort level.
+      - name: win_rate
+        sql: lifetime_win_rate
+        type: avg
+        format: percent
+
+  - name: products
+    sql_table: gtm_marts.dim_products
+    data_source: default
+    description: Module catalogue. Add-ons are the expansion vehicle in this motion.
+
+    dimensions:
+      - name: product_key
+        sql: product_key
+        type: string
+        primary_key: true
+      - name: product_name
+        sql: product_name
+        type: string
+      - name: product_tier
+        sql: product_tier
+        type: string
+      - name: is_addon
+        sql: is_addon
+        type: boolean
+
+    measures:
+      - name: count
+        type: count
+      - name: current_arr
+        sql: current_arr
+        type: sum
+        format: currency
+      - name: accounts_live
+        sql: accounts_live
+        type: sum
+      - name: times_added
+        sql: times_added
+        type: sum
+
+  # ==========================================================================
+  # The metric dictionary, exposed as a queryable cube.
+  #
+  # This is what lets an agent answer "what does NRR mean, and what's excluded?"
+  # through the same interface it uses to fetch numbers, instead of needing a
+  # separate documentation lookup that can drift from the warehouse.
+  # ==========================================================================
+  - name: metrics
+    sql_table: gtm_marts.dim_metrics
+    data_source: default
+    description: One row per metric — plain-English and technical definitions, formula, and explicit Includes/Excludes.
+
+    dimensions:
+      - name: metric_key
+        sql: metric_key
+        type: string
+        primary_key: true
+      - name: metric_name
+        sql: metric_name
+        type: string
+      - name: metric_family
+        sql: metric_family
+        type: string
+      - name: plain_english_definition
+        sql: plain_english_definition
+        type: string
+      - name: technical_definition
+        sql: technical_definition
+        type: string
+      - name: formula
+        sql: formula
+        type: string
+      - name: numerator_description
+        sql: numerator_description
+        type: string
+      - name: denominator_description
+        sql: denominator_description
+        type: string
+      - name: format_type
+        sql: format_type
+        type: string
+      - name: includes
+        sql: includes
+        type: string
+      - name: excludes
+        sql: excludes
+        type: string
+      - name: grain
+        sql: grain
+        type: string
+      - name: source_model
+        sql: source_model
+        type: string
+      - name: is_available
+        sql: is_available
+        type: boolean
+        description: False for metrics that are defined but have no source wired up yet (e.g. NPS).
+      - name: is_custom
+        sql: is_custom
+        type: boolean
+      - name: origin
+        sql: origin
+        type: string
+
+    measures:
+      - name: count
+        type: count

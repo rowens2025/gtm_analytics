@@ -1,0 +1,56 @@
+# Render blueprint for the Cube semantic layer.
+#
+# Deploy:
+#   1. Push this repo to GitHub.
+#   2. Render dashboard -> New -> Blueprint -> pick the repo.
+#   3. Fill the four `sync: false` values below when prompted (they are secrets,
+#      so they are not committed).
+#   4. Put the resulting https://<service>.onrender.com URL and the API secret
+#      into the powervisualize environment as CUBE_API_URL / CUBE_API_SECRET.
+#
+# Free tier note: the instance sleeps after 15 minutes idle and takes ~30s to
+# wake. That is survivable for a portfolio dashboard, but it is the reason the
+# front end degrades gracefully rather than hanging when Cube is cold.
+#
+# Cube Store is NOT deployed here. Free Render services have ephemeral disk, so a
+# pre-aggregation store would be wiped on every restart and rebuilt on the next
+# query — all of the cost, none of the benefit. Pre-aggregations are defined in
+# the model and demonstrated locally via docker-compose, where Cube Store has a
+# real volume. In production this is the line item you would pay for first.
+
+services:
+  - type: web
+    name: gtm-cube
+    runtime: docker
+    dockerfilePath: ./cube/Dockerfile
+    dockerContext: ./cube
+    plan: free
+    region: oregon
+    healthCheckPath: /readyz
+    envVars:
+      - key: CUBEJS_DEV_MODE
+        # Off in production: dev mode opens the Playground and disables auth.
+        value: "false"
+      - key: CUBEJS_DB_TYPE
+        value: postgres
+      - key: CUBEJS_DB_SSL
+        value: "true"
+      - key: CUBEJS_DB_PORT
+        value: "5432"
+      - key: CUBEJS_DB_NAME
+        value: neondb
+      - key: CUBEJS_REFRESH_WORKER
+        # No Cube Store to refresh into on the free plan.
+        value: "false"
+      - key: CUBEJS_LOG_LEVEL
+        value: warn
+
+      # Secrets — entered in the Render dashboard, never committed.
+      - key: CUBEJS_DB_HOST
+        sync: false
+      - key: CUBEJS_DB_USER
+        sync: false
+      - key: CUBEJS_DB_PASS
+        sync: false
+      - key: CUBEJS_API_SECRET
+        sync: false

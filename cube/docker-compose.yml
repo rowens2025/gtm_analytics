@@ -1,0 +1,54 @@
+# Self-hosted OSS Cube + Cube Store, against Neon.
+#
+#   cd cube && cp .env.example .env   # fill from GTM_DATABASE_URL
+#   docker compose up
+#
+#   Playground / REST / GraphQL   http://localhost:4000
+#   Postgres-wire SQL API         localhost:15432
+#
+# Cube Store is the pre-aggregation engine. Without it, the rollups declared in
+# the model compile but have nowhere to materialise, and every query falls
+# through to Neon — which works, but throws away the caching the model was
+# designed around. The router/worker split is the smallest real topology; a
+# single node would run but would not demonstrate anything.
+
+services:
+  cube:
+    image: cubejs/cube:latest
+    ports:
+      - '4000:4000'    # REST + GraphQL + Playground
+      - '15432:15432'  # Postgres-wire SQL API
+    env_file: .env
+    environment:
+      - CUBEJS_CUBESTORE_HOST=cubestore_router
+      - CUBEJS_REFRESH_WORKER=true
+    volumes:
+      - .:/cube/conf
+    depends_on:
+      - cubestore_router
+
+  cubestore_router:
+    image: cubejs/cubestore:latest
+    environment:
+      - CUBESTORE_WORKERS=cubestore_worker_1:10001
+      - CUBESTORE_REMOTE_DIR=/cube/data
+      - CUBESTORE_META_PORT=9999
+      - CUBESTORE_SERVER_NAME=cubestore_router:9999
+    volumes:
+      - cubestore_data:/cube/data
+
+  cubestore_worker_1:
+    image: cubejs/cubestore:latest
+    environment:
+      - CUBESTORE_WORKERS=cubestore_worker_1:10001
+      - CUBESTORE_SERVER_NAME=cubestore_worker_1:10001
+      - CUBESTORE_WORKER_PORT=10001
+      - CUBESTORE_REMOTE_DIR=/cube/data
+      - CUBESTORE_META_ADDR=cubestore_router:9999
+    volumes:
+      - cubestore_data:/cube/data
+    depends_on:
+      - cubestore_router
+
+volumes:
+  cubestore_data:

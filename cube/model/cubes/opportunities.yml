@@ -1,0 +1,252 @@
+cubes:
+  # ==========================================================================
+  # Deals. The pipeline and bookings cube.
+  #
+  # Win rate is defined ONCE, here, and it carries its population filter with it:
+  # every win-rate measure is restricted to `is_conversion_measurable`, so it is
+  # not possible to accidentally compute win rate over renewals or over the
+  # pre-window installed base by forgetting a WHERE clause in a dashboard.
+  # That is the entire point of putting it in a semantic layer.
+  # ==========================================================================
+  - name: opportunities
+    sql_table: gtm_marts.fct_opportunities
+    data_source: default
+    description: >
+      One row per opportunity. New business, expansion and renewal deals, with the
+      agency, rep, buying committee and foothold context attached.
+
+    joins:
+      - name: accounts
+        sql: "{CUBE}.account_key = {accounts}.account_key"
+        relationship: many_to_one
+      - name: reps
+        sql: "{CUBE}.rep_key = {reps}.rep_key"
+        relationship: many_to_one
+
+    dimensions:
+      - name: opportunity_id
+        sql: opportunity_key
+        type: string
+        primary_key: true
+        public: true
+
+      - name: opportunity_name
+        sql: opportunity_name
+        type: string
+      - name: stage_name
+        sql: stage_name
+        type: string
+        description: Current stage on the ordered ladder.
+      - name: opportunity_type
+        sql: opportunity_type
+        type: string
+        description: New Business, Expansion or Renewal.
+      - name: procurement_type
+        sql: procurement_type
+        type: string
+        description: RFP, Sole-Source, Pilot or Renewal — the route to contract.
+      - name: lead_source
+        sql: lead_source
+        type: string
+
+      - name: contract_type
+        sql: contract_type
+        type: string
+        description: Municipal, Military, Land Management, State Agency or Utility.
+      - name: segment
+        sql: segment
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+        description: Budget or Grant. Grant-funded agencies behave differently at renewal.
+      - name: tier
+        sql: tier
+        type: string
+      - name: state_code
+        sql: state_code
+        type: string
+      - name: jurisdiction_name
+        sql: jurisdiction_name
+        type: string
+
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: rep_name
+        sql: rep_name
+        type: string
+      - name: team
+        sql: team
+        type: string
+
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+        description: Whether a neighbouring jurisdiction was already a live customer when this deal was created.
+      - name: foothold_strength
+        sql: foothold_strength
+        type: string
+      - name: has_champion
+        sql: has_champion
+        type: boolean
+      - name: has_economic_buyer
+        sql: has_economic_buyer
+        type: boolean
+      - name: has_full_buying_committee
+        sql: has_full_buying_committee
+        type: boolean
+
+      - name: is_won
+        sql: is_won
+        type: boolean
+      - name: is_closed
+        sql: is_closed
+        type: boolean
+      - name: is_open
+        sql: is_open
+        type: boolean
+      - name: is_conversion_measurable
+        sql: is_conversion_measurable
+        type: boolean
+        description: >
+          Eligible for a conversion rate: new business, lead-attributable and
+          matured. Every win-rate measure filters on this.
+
+      - name: created_date
+        sql: created_date
+        type: time
+      - name: close_date
+        sql: close_date
+        type: time
+      - name: created_month
+        sql: created_month
+        type: time
+      - name: close_month
+        sql: close_month
+        type: time
+
+    measures:
+      - name: count
+        type: count
+        description: Opportunity count.
+
+      # -- Bookings -------------------------------------------------------
+      - name: bookings
+        title: Bookings
+        sql: won_amount
+        type: sum
+        format: currency
+        description: Total closed-won amount.
+
+      - name: pipeline_created
+        title: Pipeline Created
+        sql: amount
+        type: sum
+        format: currency
+        description: Value of opportunities created, regardless of later outcome.
+
+      - name: open_pipeline
+        title: Open Pipeline
+        sql: open_amount
+        type: sum
+        format: currency
+        description: Unweighted value of deals still in play.
+
+      - name: avg_acv
+        title: Average Contract Value
+        sql: amount
+        type: avg
+        format: currency
+        filters:
+          - sql: "{CUBE}.is_won"
+
+      # -- Win rate, with its population baked in --------------------------
+      - name: won_deals
+        sql: won_count
+        type: sum
+        filters:
+          - sql: "{CUBE}.is_conversion_measurable"
+
+      - name: lost_deals
+        sql: lost_count
+        type: sum
+        filters:
+          - sql: "{CUBE}.is_conversion_measurable"
+
+      - name: closed_deals
+        sql: "{won_deals} + {lost_deals}"
+        type: number
+        description: Denominator of win rate — deals that reached a decision.
+
+      - name: win_rate
+        title: Win Rate
+        sql: "{won_deals}::numeric / NULLIF({closed_deals}, 0)"
+        type: number
+        format: percent
+        description: >
+          Won over won plus lost, restricted to matured, lead-attributable new
+          business. Excludes renewals, expansions and the pre-window installed
+          base — the last of which is 100% won by definition and would flatter
+          every segment comparison.
+
+      - name: sample_size
+        sql: "{closed_deals}"
+        type: number
+        description: Always read win_rate next to this.
+
+      # -- Velocity --------------------------------------------------------
+      - name: avg_sales_cycle_days
+        title: Average Sales Cycle
+        sql: sales_cycle_days
+        type: avg
+        description: Days from creation to close, closed deals only.
+
+      - name: avg_days_open
+        sql: days_open
+        type: avg
+        filters:
+          - sql: "{CUBE}.is_open"
+
+      # -- Renewals --------------------------------------------------------
+      - name: renewals_won
+        sql: won_count
+        type: sum
+        filters:
+          - sql: "{CUBE}.opportunity_type = 'Renewal'"
+
+      - name: renewals_closed
+        sql: "won_count + lost_count"
+        type: sum
+        filters:
+          - sql: "{CUBE}.opportunity_type = 'Renewal'"
+
+      - name: renewal_rate
+        title: Renewal Rate
+        sql: "{renewals_won}::numeric / NULLIF({renewals_closed}, 0)"
+        type: number
+        format: percent
+
+    pre_aggregations:
+      - name: deals_by_month_and_segment
+        measures:
+          - count
+          - bookings
+          - pipeline_created
+          - open_pipeline
+          - won_deals
+          - lost_deals
+          - avg_acv
+        dimensions:
+          - contract_type
+          - region
+          - funding_source
+          - has_foothold
+          - opportunity_type
+        time_dimension: close_month
+        granularity: month
+        refresh_key:
+          every: 1 hour

@@ -24,3 +24,6 @@ data_generator/out/
 Thumbs.db
 .idea/
 .vscode/
+
+# cube local state
+cube/.cubestore/

@@ -1,0 +1,242 @@
+cubes:
+  # ==========================================================================
+  # Daily pipeline snapshot — what pipeline looked like on any past day.
+  #
+  # This is the cube that answers "how has pipeline moved", which a live
+  # opportunity table cannot: it only knows where each deal is now.
+  # ==========================================================================
+  - name: pipeline_snapshot
+    sql_table: gtm_marts.fct_pipeline_snapshot
+    data_source: default
+    description: One row per open deal per day, carrying the stage it was actually in that day.
+
+    dimensions:
+      - name: id
+        sql: pipeline_snapshot_key
+        type: string
+        primary_key: true
+      - name: opportunity_id
+        sql: opportunity_id
+        type: string
+      - name: stage_name
+        sql: stage_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: segment
+        sql: segment
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: team
+        sql: team
+        type: string
+      - name: rep_name
+        sql: rep_name
+        type: string
+      - name: opportunity_type
+        sql: opportunity_type
+        type: string
+      - name: procurement_type
+        sql: procurement_type
+        type: string
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+      - name: snapshot_date
+        sql: snapshot_date
+        type: time
+
+    measures:
+      - name: open_pipeline
+        title: Open Pipeline
+        sql: open_amount
+        type: sum
+        format: currency
+        description: Only meaningful at a single snapshot date — summing across dates counts the same deal repeatedly.
+
+      - name: open_deals
+        sql: opportunity_id
+        type: count_distinct
+
+      - name: pipeline_created
+        title: Pipeline Created
+        sql: open_amount
+        type: sum
+        format: currency
+        filters:
+          - sql: "{CUBE}.is_created_on_date"
+        description: Value of deals that entered pipeline on the snapshot date. Safe to sum across dates.
+
+      - name: deals_created
+        sql: opportunity_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_created_on_date"
+
+      - name: avg_days_open
+        sql: days_open_on_date
+        type: avg
+
+    pre_aggregations:
+      - name: pipeline_by_day_and_segment
+        measures: [open_pipeline, open_deals, pipeline_created, deals_created]
+        dimensions: [contract_type, region, funding_source, stage_name, team]
+        time_dimension: snapshot_date
+        granularity: day
+        partition_granularity: month
+        refresh_key:
+          every: 1 hour
+
+  # ==========================================================================
+  # Probability-weighted open pipeline. The bottoms-up half of the forecast.
+  # ==========================================================================
+  - name: pipeline_weighted
+    sql_table: gtm_marts.fct_pipeline_weighted
+    data_source: default
+    description: >
+      Each open deal weighted by the historical probability of winning from its
+      current stage, for its contract type and foothold — not by a rep's guess.
+
+    dimensions:
+      - name: opportunity_id
+        sql: opportunity_key
+        type: string
+        primary_key: true
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: rep_name
+        sql: rep_name
+        type: string
+      - name: team
+        sql: team
+        type: string
+      - name: current_stage
+        sql: current_stage
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+      - name: probability_source
+        sql: probability_source
+        type: string
+        description: Whether p_win came from the exact cell, a contract-type fallback, or the global rate.
+      - name: is_past_expected_cycle
+        sql: is_past_expected_cycle
+        type: boolean
+      - name: expected_close_month
+        sql: expected_close_month
+        type: time
+      - name: created_date
+        sql: created_date
+        type: time
+
+    measures:
+      - name: count
+        type: count
+      - name: unweighted_pipeline
+        sql: amount
+        type: sum
+        format: currency
+      - name: weighted_pipeline_value
+        title: Weighted Pipeline Value
+        sql: expected_acv
+        type: sum
+        format: currency
+      - name: blended_win_probability
+        sql: "{weighted_pipeline_value} / NULLIF({unweighted_pipeline}, 0)"
+        type: number
+        format: percent
+      - name: avg_days_open
+        sql: days_open
+        type: avg
+
+  # ==========================================================================
+  # Stage residency — where deals sit, and where they stall.
+  # ==========================================================================
+  - name: stage_history
+    sql_table: gtm_marts.fct_opportunity_stage_history
+    data_source: default
+    description: >
+      One row per deal per stage occupied. is_stuck compares a deal's dwell to its
+      own segment's norm for that stage — a global threshold would flag every
+      military deal and no municipal ones.
+
+    dimensions:
+      - name: id
+        sql: stage_history_key
+        type: string
+        primary_key: true
+      - name: opportunity_id
+        sql: opportunity_id
+        type: string
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: rep_name
+        sql: rep_name
+        type: string
+      - name: stage_name
+        sql: stage_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: has_foothold
+        sql: has_foothold
+        type: boolean
+      - name: is_current_stage
+        sql: is_current_stage
+        type: boolean
+      - name: is_stuck
+        sql: is_stuck
+        type: boolean
+      - name: is_open
+        sql: is_open
+        type: boolean
+      - name: entered_at
+        sql: entered_at
+        type: time
+
+    measures:
+      - name: count
+        type: count
+      - name: avg_days_in_stage
+        title: Time in Stage
+        sql: days_in_stage
+        type: avg
+      - name: median_days_in_stage
+        sql: segment_median_days_in_stage
+        type: avg
+      - name: stuck_deals
+        sql: opportunity_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_stuck"
+      - name: stuck_amount
+        sql: amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.is_stuck"
+        format: currency

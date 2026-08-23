@@ -1,0 +1,377 @@
+cubes:
+  # ==========================================================================
+  # ARR at account-month, and the movement that got it there.
+  # ==========================================================================
+  - name: arr_snapshot
+    sql_table: gtm_marts.fct_arr_snapshot
+    data_source: default
+    description: Account-month ARR. The base of every revenue chart.
+
+    joins:
+      - name: accounts
+        sql: "{CUBE}.account_key = {accounts}.account_key"
+        relationship: many_to_one
+
+    dimensions:
+      - name: id
+        sql: arr_snapshot_key
+        type: string
+        primary_key: true
+      - name: account_id
+        sql: account_id
+        type: string
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: segment
+        sql: segment
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: tier
+        sql: tier
+        type: string
+      - name: is_active
+        sql: is_active
+        type: boolean
+      - name: tenure_months
+        sql: tenure_months
+        type: number
+      - name: month
+        sql: month_start
+        type: time
+
+    measures:
+      - name: arr
+        title: ARR
+        sql: arr
+        type: sum
+        format: currency
+        description: Annual recurring revenue. Sum only within a single month — summing across months double-counts.
+
+      - name: mrr
+        title: MRR
+        sql: mrr
+        type: sum
+        format: currency
+
+      - name: customer_count
+        title: Customers
+        sql: account_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_active"
+
+      - name: avg_arr_per_customer
+        sql: "{arr} / NULLIF({customer_count}, 0)"
+        type: number
+        format: currency
+
+      - name: seats
+        sql: seats
+        type: sum
+      - name: avg_arr_per_seat
+        sql: arr_per_seat
+        type: avg
+        format: currency
+
+  # ==========================================================================
+  # The ARR waterfall. New + Expansion + Reactivation - Contraction - Churn.
+  #
+  # These five measures reconcile exactly to net_new_arr — a dbt singular test
+  # proves it on every run, so a bridge chart built on this cube cannot silently
+  # stop adding up.
+  # ==========================================================================
+  - name: arr_movement
+    sql_table: gtm_marts.fct_arr_movement
+    data_source: default
+    description: Month-over-month ARR movement per account, bucketed.
+
+    joins:
+      - name: accounts
+        sql: "{CUBE}.account_key = {accounts}.account_key"
+        relationship: many_to_one
+
+    dimensions:
+      - name: id
+        sql: arr_movement_key
+        type: string
+        primary_key: true
+      - name: account_id
+        sql: account_id
+        type: string
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: segment
+        sql: segment
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: movement_type
+        sql: movement_type
+        type: string
+        description: New, Expansion, Contraction, Churn, Reactivation, Flat or Inactive.
+      - name: month
+        sql: month_start
+        type: time
+
+    measures:
+      - name: new_arr
+        title: New ARR
+        sql: new_arr
+        type: sum
+        format: currency
+        description: First-ever ARR for a brand new logo. Never includes expansion.
+
+      - name: expansion_arr
+        title: Expansion ARR
+        sql: expansion_arr
+        type: sum
+        format: currency
+        description: Existing customers spending more — upsell, cross-sell, seat growth. Never new logos.
+
+      - name: contraction_arr
+        title: Contraction ARR
+        sql: contraction_arr
+        type: sum
+        format: currency
+        description: Existing customers spending less but still paying. The opposite of expansion.
+
+      - name: churned_arr
+        title: Churned ARR
+        sql: churned_arr
+        type: sum
+        format: currency
+        description: ARR lost when an account goes to zero.
+
+      - name: reactivation_arr
+        title: Reactivation ARR
+        sql: reactivation_arr
+        type: sum
+        format: currency
+
+      - name: net_new_arr
+        title: Net New ARR
+        sql: "{new_arr} + {expansion_arr} + {reactivation_arr} - {contraction_arr} - {churned_arr}"
+        type: number
+        format: currency
+        description: The bottom of the waterfall. Reconciles exactly to the month-over-month ARR delta.
+
+      - name: new_logos
+        title: New Logos
+        sql: new_logo_count
+        type: sum
+      - name: churned_logos
+        title: Churned Logos
+        sql: churned_logo_count
+        type: sum
+
+      - name: active_accounts
+        sql: account_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_active"
+
+      - name: logo_churn
+        title: Logo Churn Rate
+        sql: "{churned_logos}::numeric / NULLIF({active_accounts}, 0)"
+        type: number
+        format: percent
+
+    pre_aggregations:
+      - name: waterfall_by_month_and_segment
+        measures:
+          - new_arr
+          - expansion_arr
+          - contraction_arr
+          - churned_arr
+          - reactivation_arr
+          - new_logos
+          - churned_logos
+        dimensions:
+          - contract_type
+          - region
+          - funding_source
+          - movement_type
+        time_dimension: month
+        granularity: month
+        refresh_key:
+          every: 1 hour
+
+  # ==========================================================================
+  # Retention, decomposed.
+  #
+  # NRR and GRR are pre-computed in dbt on a fixed starting cohort rather than
+  # being derived here, and deliberately so: a cohort metric cannot be correctly
+  # re-aggregated from row-level measures. If Cube summed expansion over whatever
+  # rows a filter happened to select, it would silently let new logos into the
+  # numerator, which is precisely the mistake NRR exists to avoid.
+  #
+  # So these are avg() over pre-computed cohort rows, and the cube exposes
+  # slice_type / slice_value to pick the right grain.
+  # ==========================================================================
+  - name: retention_bridge
+    sql_table: gtm_marts.fct_retention_bridge
+    data_source: default
+    description: NRR and GRR decomposed into additive points of expansion, contraction and churn.
+
+    dimensions:
+      - name: id
+        sql: retention_bridge_key
+        type: string
+        primary_key: true
+      - name: slice_type
+        sql: slice_type
+        type: string
+        description: Which cut this row describes — Total, Contract type, Region or Funding source.
+      - name: slice_value
+        sql: slice_value
+        type: string
+      - name: retention_driver
+        sql: retention_driver
+        type: string
+        description: expansion-led, churn-light, both, balanced or at-risk.
+      - name: cohort_month
+        sql: cohort_month
+        type: time
+      - name: period_end
+        sql: period_end
+        type: time
+
+    measures:
+      - name: start_arr
+        sql: start_arr
+        type: sum
+        format: currency
+      - name: end_arr
+        sql: end_arr
+        type: sum
+        format: currency
+
+      - name: nrr
+        title: Net Revenue Retention
+        sql: nrr
+        type: avg
+        format: percent
+        description: >
+          Above 100% means expansion outweighed contraction and churn. Computed on
+          a fixed starting cohort; new logos are excluded by construction.
+
+      - name: grr
+        title: Gross Revenue Retention
+        sql: grr
+        type: avg
+        format: percent
+        description: The retention floor — same cohort, expansion excluded, so it caps at 100%.
+
+      - name: expansion_contribution_pct
+        title: Expansion Contribution
+        sql: expansion_pct
+        type: avg
+        format: percent
+        description: Points of NRR coming from existing customers growing.
+
+      - name: contraction_drag_pct
+        title: Contraction Drag
+        sql: contraction_pct
+        type: avg
+        format: percent
+
+      - name: churn_drag_pct
+        title: Churn Drag
+        sql: churn_pct
+        type: avg
+        format: percent
+
+      - name: logo_retention
+        sql: logo_retention
+        type: avg
+        format: percent
+
+      - name: sample_size
+        sql: sample_size
+        type: sum
+        description: Cohort account count. A 100% NRR on three accounts is not a fact.
+
+  # ==========================================================================
+  # Expansion leaderboard — who grew, who shrank.
+  # ==========================================================================
+  - name: expansion_leaderboard
+    sql_table: gtm_marts.fct_expansion_leaderboard
+    data_source: default
+    description: Per-customer lifetime expansion and contraction, ranked.
+
+    dimensions:
+      - name: account_id
+        sql: account_key
+        type: string
+        primary_key: true
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: account_trajectory
+        sql: account_trajectory
+        type: string
+      - name: acquiring_source
+        sql: acquiring_source
+        type: string
+      - name: had_foothold_at_close
+        sql: had_foothold_at_close
+        type: boolean
+      - name: health_band
+        sql: health_band
+        type: string
+      - name: expansion_rank
+        sql: expansion_rank
+        type: number
+      - name: first_live_date
+        sql: first_live_date
+        type: time
+
+    measures:
+      - name: count
+        type: count
+      - name: expansion_arr
+        sql: expansion_arr
+        type: sum
+        format: currency
+      - name: contraction_arr
+        sql: contraction_arr
+        type: sum
+        format: currency
+      - name: net_expansion_arr
+        title: Net Expansion ARR
+        sql: net_expansion_arr
+        type: sum
+        format: currency
+      - name: current_arr
+        sql: current_arr
+        type: sum
+        format: currency
+      - name: avg_expansion_multiple
+        sql: expansion_multiple
+        type: avg

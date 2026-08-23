@@ -1,0 +1,294 @@
+cubes:
+  # ==========================================================================
+  # Per-customer acquisition economics.
+  #
+  # Note the deliberate asymmetry: total_cac here sums only the cost attributed
+  # to customers we actually won. Period CAC (spend / new logos) is the right
+  # board number because it absorbs the cost of deals that were lost; this cube
+  # is for finding the outliers, and cost_per_new_customer below reproduces the
+  # period version from the same rows so the two can be compared honestly.
+  # ==========================================================================
+  - name: customer_acquisition
+    sql_table: gtm_marts.fct_customer_acquisition
+    data_source: default
+    description: One row per acquired account, with attributed marketing cost and allocated sales cost.
+
+    dimensions:
+      - name: account_id
+        sql: account_key
+        type: string
+        primary_key: true
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: segment
+        sql: segment
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: acquiring_source
+        sql: acquiring_source
+        type: string
+        description: The lead source that produced the winning deal.
+      - name: first_touch_channel
+        sql: first_touch_channel
+        type: string
+      - name: first_touch_campaign
+        sql: first_touch_campaign
+        type: string
+      - name: acquiring_rep
+        sql: rep_name
+        type: string
+      - name: team
+        sql: team
+        type: string
+      - name: procurement_type
+        sql: procurement_type
+        type: string
+      - name: had_foothold_at_close
+        sql: had_foothold_at_close
+        type: boolean
+      - name: has_churned
+        sql: has_churned
+        type: boolean
+      - name: acquisition_date
+        sql: acquisition_date
+        type: time
+      - name: acquisition_month
+        sql: acquisition_month
+        type: time
+
+    measures:
+      - name: customers_acquired
+        type: count
+
+      - name: total_cac
+        title: Total Acquisition Cost
+        sql: total_cac
+        type: sum
+        format: currency
+
+      - name: avg_cac
+        title: CAC per Customer
+        sql: total_cac
+        type: avg
+        format: currency
+
+      - name: cost_per_new_customer
+        title: CAC (period)
+        sql: "{total_cac} / NULLIF({customers_acquired}, 0)"
+        type: number
+        format: currency
+
+      - name: marketing_cost
+        sql: attributed_marketing_cost
+        type: sum
+        format: currency
+      - name: sales_cost
+        sql: allocated_sales_cost
+        type: sum
+        format: currency
+
+      - name: first_year_arr
+        sql: first_arr
+        type: sum
+        format: currency
+      - name: avg_first_arr
+        sql: first_arr
+        type: avg
+        format: currency
+
+      - name: cac_payback_months
+        title: CAC Payback
+        sql: cac_payback_months
+        type: avg
+        description: Months of gross profit on the landed ARR needed to repay acquisition cost. Assumes 78% gross margin.
+
+      - name: ltv_to_cac
+        title: ARR to CAC
+        sql: "{first_year_arr} / NULLIF({total_cac}, 0)"
+        type: number
+        description: First-year ARR per dollar of acquisition cost. A floor on LTV:CAC, not LTV:CAC itself.
+
+      - name: realised_arr
+        sql: realised_arr_to_date
+        type: sum
+        format: currency
+        description: First ARR plus realised expansion, less contraction and churn to date.
+
+    pre_aggregations:
+      - name: cac_by_month_and_segment
+        measures: [customers_acquired, total_cac, marketing_cost, sales_cost, first_year_arr]
+        dimensions: [contract_type, region, acquiring_source, had_foothold_at_close]
+        time_dimension: acquisition_month
+        granularity: month
+        refresh_key:
+          every: 1 hour
+
+  # ==========================================================================
+  # Campaign performance. First-touch attributed.
+  # ==========================================================================
+  - name: marketing
+    sql_table: gtm_marts.fct_marketing_performance
+    data_source: default
+    description: >
+      Campaign spend against what it produced, credited on first touch. Long
+      procurement cycles mean recent campaigns always look terrible — filter on
+      is_mature_enough_to_judge before ranking ROI.
+
+    dimensions:
+      - name: id
+        sql: marketing_performance_key
+        type: string
+        primary_key: true
+      - name: campaign_id
+        sql: campaign_id
+        type: string
+      - name: campaign_name
+        sql: campaign_name
+        type: string
+      - name: channel
+        sql: channel
+        type: string
+      - name: target_segment
+        sql: target_segment
+        type: string
+      - name: is_mature_enough_to_judge
+        sql: is_mature_enough_to_judge
+        type: boolean
+      - name: month
+        sql: month_start
+        type: time
+
+    measures:
+      - name: spend
+        sql: attributed_cost
+        type: sum
+        format: currency
+      - name: leads
+        sql: leads
+        type: sum
+      - name: opportunities
+        sql: opportunities
+        type: sum
+      - name: wins
+        sql: wins
+        type: sum
+      - name: won_amount
+        sql: won_amount
+        type: sum
+        format: currency
+      - name: pipeline_amount
+        sql: pipeline_amount
+        type: sum
+        format: currency
+
+      - name: cost_per_lead
+        title: Cost per Lead
+        sql: "{spend} / NULLIF({leads}, 0)"
+        type: number
+        format: currency
+      - name: cost_per_opportunity
+        sql: "{spend} / NULLIF({opportunities}, 0)"
+        type: number
+        format: currency
+      - name: cost_per_win
+        sql: "{spend} / NULLIF({wins}, 0)"
+        type: number
+        format: currency
+      - name: campaign_roi
+        title: Campaign ROI
+        sql: "{won_amount} / NULLIF({spend}, 0)"
+        type: number
+        description: Won ARR per dollar of campaign spend.
+
+  # ==========================================================================
+  # Adoption and health.
+  # ==========================================================================
+  - name: product_usage
+    sql_table: gtm_marts.fct_product_usage
+    data_source: default
+    description: >
+      Account-month adoption and health. The grain is driven by ARR, not by the
+      event stream, so a paying customer sending nothing still appears — which is
+      the whole point, because that silence is the churn signal.
+
+    dimensions:
+      - name: id
+        sql: product_usage_key
+        type: string
+        primary_key: true
+      - name: account_id
+        sql: account_id
+        type: string
+      - name: account_name
+        sql: account_name
+        type: string
+      - name: contract_type
+        sql: contract_type
+        type: string
+      - name: region
+        sql: region
+        type: string
+      - name: funding_source
+        sql: funding_source
+        type: string
+      - name: health_band
+        sql: health_band
+        type: string
+      - name: is_silent_account
+        sql: is_silent_account
+        type: boolean
+      - name: is_at_risk
+        sql: is_at_risk
+        type: boolean
+      - name: month
+        sql: month_start
+        type: time
+
+    measures:
+      - name: active_accounts
+        title: Active Accounts
+        sql: account_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_active_account"
+      - name: silent_accounts
+        sql: account_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_silent_account"
+      - name: at_risk_accounts
+        sql: account_id
+        type: count_distinct
+        filters:
+          - sql: "{CUBE}.is_at_risk"
+      - name: at_risk_arr
+        sql: arr
+        type: sum
+        filters:
+          - sql: "{CUBE}.is_at_risk"
+        format: currency
+      - name: health_score
+        title: Health Score
+        sql: health_score
+        type: avg
+      - name: feature_adoption
+        title: Feature Adoption
+        sql: feature_adoption
+        type: avg
+        format: percent
+      - name: utilisation
+        sql: utilisation
+        type: avg
+        format: percent
+      - name: active_users
+        sql: active_users
+        type: sum
+      - name: events
+        sql: event_count
+        type: sum
