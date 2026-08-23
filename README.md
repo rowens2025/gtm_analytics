@@ -132,6 +132,52 @@ cd ../../cube && docker compose up             # Cube playground on :4000
 Airflow plays the same role here that pipeline scheduling plays in a tool like Azure Synapse:
 it doesn't transform anything, it decides *when and in what order* the transformation runs.
 
+## The presentation layer
+
+The dashboard, the chat agent and the MCP server live in the powervisualize site repo — this
+repo is the data layer, that one is what reads it.
+
+| | |
+| --- | --- |
+| Dashboard | `/data-projects/gtm-analytics-warehouse` |
+| Semantic layer | `POST /api/gtm/query` — metric id + whitelisted filters, never SQL |
+| Self-describing catalogue | `GET /api/gtm/meta` |
+| Chat agent | `POST /api/gtm/chat` (SSE) |
+| Remote MCP server | `POST /api/gtm-mcp` |
+
+### Connecting an MCP client
+
+The same eleven tools serve the in-app chat agent and any external client, which is the point:
+the interface is not app-locked. In Claude Desktop or Cursor, add a custom connector pointing
+at `https://<host>/api/gtm-mcp`. Set `GTM_MCP_TOKEN` in the environment to require a bearer
+token; leave it unset and the server is open (fine for a portfolio demo, and marked as such
+rather than dressed up as production auth).
+
+Tools: `list_metrics`, `get_metric_definition`, `list_dimensions`, `query_metric`,
+`drill_records`, `define_custom_metric`, `run_custom_metric`, `run_forecast`, `save_scenario`,
+`list_scenarios`, `warehouse_status`. Resources: `metrics://catalog`, `lineage://dag`.
+
+Worth trying, because they are the things a dashboard cannot do:
+
+- *"Show me the actual deals stuck in Pilot for municipal agencies"* — returns the rows, each
+  with the segment's own dwell norm beside it so the stuck flag is auditable rather than magic.
+- *"Create a metric `municipal_win_rate`"* — validated against an allow-list of marts and
+  columns, executed before it is stored, namespaced `custom__*`, and queryable immediately.
+- *"What if municipal conversion went to 15%?"* — runs the shared forecast engine and reports
+  the delta against a base case built entirely from measured history.
+
+### Governance, enforced rather than asserted
+
+- Query tools take a metric id and whitelisted filters. No SQL crosses the boundary, and every
+  statement is parameterised.
+- The connection is `gtm_readonly`: `select` on `gtm_marts` only. Raw and staging are not
+  merely discouraged, they are ungranted — verified by probe in
+  `scripts/setup_app_schema.py`, which also confirms the role cannot write the marts and
+  cannot delete from the two tables it can write.
+- `drill_records` is row-capped and can only order by whitelisted columns.
+- Custom metric writes reach exactly two application-owned tables in `gtm_app`, deliberately
+  outside dbt's control so a `dbt run` cannot drop them.
+
 ---
 
 *The company, agencies, contacts and deals in this project are invented. The data is generated
