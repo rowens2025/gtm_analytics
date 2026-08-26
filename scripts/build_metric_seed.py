@@ -242,6 +242,155 @@ m("retention_driver", "Retention Driver", "Revenue & retention",
   "cohort x period x dimension", "fct_retention_bridge")
 
 # --------------------------------------------------------------------------
+# Market & white space
+#
+# The inside half of market sizing. Sizing the outside market needs a purchased
+# jurisdiction file matched to CRM accounts; sizing the installed base needs
+# nothing the company does not already have, so it is the half built first.
+#
+# Everything here is valued at what comparable agencies actually pay, not at list
+# price, because nothing in this motion is sold at list. The list-priced version
+# is carried beside it in exactly the way same-period CAC is carried beside the
+# lagged one: available for comparison, deliberately not the default.
+
+m("whitespace_arr", "White Space ARR", "Market & white space",
+  "What our current customers would pay us if they bought every module they do not already have.",
+  "Sum of whitespace_value across active customers and the catalogue modules they do not own, each valued at the median realised annual amount for that module among owners of the same contract type.",
+  "sum(whitespace_value) where not is_owned",
+  "Unowned modules, priced at realised peer rates", "N/A", "currency",
+  "Modules absent from an agency that is paying us today, priced at what agencies like them actually pay.",
+  "Churned and never-won agencies - selling those is a win-back or a new logo, not expansion. Seat growth on modules already owned, which is real expansion revenue but is not white space. Any module the account already holds. Agencies that signed part-way through the current month and are not yet billing at the month boundary - they are sold but not yet installed, and counting them adds a full catalogue of opportunity they have just bought.",
+  "account x module", "fct_module_whitespace",
+  caveat="A modelled ceiling, not a pipeline. It assumes every agency buys everything, which none of them will, "
+  "and it prices each module at the median of what peers pay rather than at any quoted figure. Treat the total as "
+  "the size of the board rather than a forecast - the share of it that converts is what the expansion rate in "
+  "fct_arr_movement actually measures. Rows resting on fewer than five paying peers fall back to a wider basis and "
+  "say so in pricing_basis.",
+  ctx="The right first question for a land-and-expand business, and the one most often skipped in favour of new "
+  "logos. An expansion into a live agency is sole-source in this motion, so it skips the procurement cycle that "
+  "makes new business take 108 to 182 days. Read it beside expansion ARR: a large white space with flat expansion "
+  "is a coverage problem, not a product problem.")
+
+m("whitespace_arr_at_list", "White Space ARR at List Price", "Market & white space",
+  "The same unsold modules, valued at published list price instead of at what agencies really pay.",
+  "Sum of list_price_annual across active customers and the catalogue modules they do not own.",
+  "sum(list_price_monthly x 12) where not is_owned",
+  "Unowned modules at list price", "N/A", "currency",
+  "The same population as White Space ARR. Only the price basis differs.",
+  "The same exclusions as White Space ARR.",
+  "account x module", "fct_module_whitespace",
+  caveat="Deliberately the naive number. A won deal splits its ACV across the modules it included, and a module "
+  "added later is priced off the account existing ARR, so realised price tracks agency size far more closely than "
+  "it tracks the price book. This understates the segments paying above list and overstates the ones below it.",
+  ctx="Present so the two bases can be compared rather than argued about. The gap between this and White Space ARR "
+  "is itself the finding: where it is large, sizing the opportunity at list price is hiding most of it.")
+
+m("expansion_headroom", "Expansion Headroom", "Market & white space",
+  "How much bigger the customers we already have could get without winning a single new agency.",
+  "White space ARR divided by current ARR across active customers.",
+  "whitespace_arr / current_arr",
+  "White space ARR", "Current ARR of active customers", "ratio",
+  "Active paying agencies and the modules they have not bought.",
+  "New logos of any kind, and churned agencies.",
+  "portfolio, sliceable by contract type", "fct_module_whitespace",
+  caveat="Inherits every assumption in White Space ARR, including that the full catalogue fits every agency. Some "
+  "modules will never suit some jurisdictions and nothing here models that, so read it as an upper bound that is "
+  "loosest for the smallest agencies.",
+  ctx="The ratio travels where the absolute number does not. A $40k opportunity inside a $90k municipal agency is a "
+  "different conversation from the same $40k inside a $600k military one, and only the ratio tells them apart. "
+  "Above roughly 1.0 the installed base is worth more unsold than sold, which is a strong argument for funding "
+  "customer success ahead of new-business headcount.")
+
+m("module_attach_rate", "Module Attach Rate", "Market & white space",
+  "The share of our paying customers who have bought a given module.",
+  "Active customers holding a live line item for the module, divided by all active customers.",
+  "accounts_attached / eligible_accounts",
+  "Active customers owning the module", "All active customers", "percent",
+  "Every currently paying agency, whether or not they were ever offered the module.",
+  "Churned agencies, open prospects, and agencies sold but not yet billing at the current month boundary. Trial or unbilled access, which does not exist in this billing model.",
+  "module", "fct_whitespace_by_module",
+  ctx="Where an expansion motion should point. A module at 20% attach with a large remainder is a campaign worth "
+  "running; one at 85% is nearly finished and the same effort is better spent elsewhere. Read beside feature "
+  "adoption, which measures whether they use what they bought - high attach with low adoption is a renewal risk "
+  "dressed up as a win.")
+
+m("modules_per_customer", "Modules per Customer", "Market & white space",
+  "How many of our five modules the average paying agency has bought.",
+  "Mean count of distinct owned modules across active customers.",
+  "count(distinct product_code) / count(distinct account_id), owned lines only",
+  "Owned module count", "Active customers", "ratio",
+  "Core platform and add-on modules alike, counted once each per agency.",
+  "Modules held by churned agencies, and seats within a module - this counts breadth, not depth.",
+  "portfolio, sliceable by contract type", "fct_module_whitespace",
+  ctx="The simplest read on whether land-and-expand is working, and it moves slowly enough to be a real target. "
+  "Breadth and depth grow differently here: military agencies expand mostly by adding modules, municipal ones "
+  "mostly by adding seats, so this rises fastest in the segments that expand by cross-sell.")
+
+m("addressable_arr", "Addressable ARR", "Market & white space",
+  "What our current customers would pay us in total if they bought the whole catalogue - what they already pay, plus what they have not bought.",
+  "Captured ARR plus white space ARR at the same month boundary.",
+  "captured_arr + whitespace_arr",
+  "Current ARR plus unsold modules at peer prices", "N/A", "currency",
+  "Every paying agency and every module in the catalogue, sold or not.",
+  "The 2,400-jurisdiction universe outside the customer list. This is the ceiling on the installed base, not on the market.",
+  "month x contract type", "fct_market_capture",
+  caveat="Named addressable rather than total on purpose. It is a real denominator - every agency in it is one we "
+  "already bill - which is exactly what a market-sized TAM is not. Sizing the outside market needs a purchased "
+  "jurisdiction file matched to CRM accounts, and until that exists this is the only capture rate here that divides "
+  "by something measured.",
+  ctx="Read as the ceiling on land-and-expand. It grows when we win logos and when peers pay more, so a rising "
+  "number is not automatically good news - check whether captured ARR rose with it or the gap simply widened.")
+
+m("capture_rate", "Capture Rate", "Market & white space",
+  "How much of what our existing customers could pay us we have actually sold them.",
+  "Captured ARR divided by addressable ARR at a month boundary.",
+  "captured_arr / (captured_arr + whitespace_arr)",
+  "Current ARR of paying agencies", "Current ARR plus unsold modules at peer prices", "percent",
+  "Paying agencies and the full module catalogue, priced at what comparable agencies actually pay.",
+  "New logos not yet billing, churned agencies, and everything outside the customer list.",
+  "month x contract type", "fct_market_capture",
+  ctx="A level, not a rate of change - it moves slowly and it is the number to anchor on. It has held between 70% "
+  "and 78% in every month the customer base was more than a handful of agencies, and the 55% in the opening month "
+  "is a single customer rather than a starting point. The flatness is the finding: for three years cross-sell has "
+  "kept pace with new logos without ever pulling ahead of them. Read it beside capture velocity, because a high "
+  "level with a near-zero velocity means the easy cross-sell is finished, not that the motion is healthy.")
+
+m("capture_velocity", "Capture Velocity", "Market & white space",
+  "How much of the white space still on the table we converted this month.",
+  "ARR newly attached to agencies that were already paying last month, divided by the white space available at the start of the month.",
+  "captured_this_month / opening_whitespace_arr",
+  "ARR from modules newly attached to existing customers", "White space at the start of the month", "percent",
+  "Modules appearing inside an agency that was already a paying customer in the prior month.",
+  "Modules that arrive with a brand new logo - that is land, not cross-sell, and counting it would let a strong "
+  "new-business quarter disguise an expansion motion that had stopped. Seat growth on modules already owned.",
+  "month x contract type", "fct_market_capture",
+  caveat="Lumpy at the monthly grain. A single military module add can be three times a quiet month, and a segment "
+  "of sixty agencies genuinely produces a handful of cross-sell events a month, so is_reliable is judged on the "
+  "trailing quarter rather than on the month in isolation. Read the trend, not the tick.",
+  ctx="The number that reacts to whether anyone is actually working the base, which capture rate is far too slow to "
+  "show. Military runs about 3.5% a month against Municipal at 0.6% - the same gap the declared expansion rates "
+  "predict, measured back out of the billing data rather than assumed.")
+
+m("months_to_saturation", "Months to Saturation", "Market & white space",
+  "At the pace of the last three months, how long until there is nothing left to cross-sell the customers we have.",
+  "White space ARR divided by the trailing three-month average of newly captured ARR.",
+  "whitespace_arr / captured_trailing_3m",
+  "White space ARR remaining", "Trailing three-month average monthly capture", "integer",
+  "The installed base only, at the current pace of cross-sell.",
+  "Any new logo won between now and then, which is the largest thing this ignores - the denominator is fixed while "
+  "the numerator is not.",
+  "month x contract type", "fct_market_capture",
+  caveat="A pace projection, not a plan. It assumes the last quarter repeats and that the base stops growing, and "
+  "neither will be true. Null rather than a very large number when nothing has moved, because a blank meter is "
+  "honest and a five-figure month count reads as a forecast. Read is_reliable before quoting a segment: cross-sell "
+  "in a base this size is a handful of events a quarter, and most segments including Military currently fail that "
+  "threshold, which makes their runway a direction rather than a date.",
+  ctx="The runway question. Military is near saturation at roughly nine months, so its expansion revenue has a "
+  "visible end and the growth has to come from new logos; Municipal has years of runway and a velocity near zero, "
+  "which is a coverage problem rather than a market one. Those two need opposite investments, and only this metric "
+  "separates them.")
+
+# --------------------------------------------------------------------------
 # Pipeline & sales
 
 m("win_rate", "Win Rate", "Pipeline",

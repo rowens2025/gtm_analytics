@@ -113,6 +113,37 @@ CHECKS: list[tuple[str, str]] = [
         where acquiring_source is not null
         group by 1 order by avg(total_cac) desc
     """),
+    ("White space by module", """
+        select product_code, accounts_attached, eligible_accounts,
+               round(100*attach_rate, 1) as attach_pct,
+               to_char(whitespace_value, 'FM$999,999,999') as whitespace,
+               to_char(whitespace_value_at_list, 'FM$999,999,999') as at_list,
+               to_char(avg_whitespace_value_per_account, 'FM$999,999') as avg_each,
+               thinnest_peer_sample as peers, is_reliable
+        from gtm_marts.fct_whitespace_by_module order by whitespace_value desc
+    """),
+    ("Capture of the installed base, by contract type", """
+        select contract_type, customers,
+               to_char(captured_arr, 'FM$999,999,999') as captured,
+               to_char(whitespace_arr, 'FM$999,999,999') as whitespace,
+               round(100*capture_rate, 1) as capture_pct,
+               round(100*capture_velocity, 2) as velocity_pct,
+               months_to_saturation as runway_months,
+               modules_captured_trailing_3m as mods_3m, is_reliable
+        from gtm_marts.fct_market_capture
+        where month_start = (select max(month_start) from gtm_marts.fct_market_capture)
+        order by whitespace_arr desc
+    """),
+    ("Capture rate over time, whole portfolio", """
+        select to_char(month_start, 'YYYY-MM') as month,
+               sum(customers) as customers,
+               to_char(sum(captured_arr), 'FM$999,999,999') as captured,
+               to_char(sum(whitespace_arr), 'FM$999,999,999') as whitespace,
+               round(100*sum(captured_arr)/nullif(sum(captured_arr+whitespace_arr),0), 1) as capture_pct,
+               round(100*sum(captured_this_month)/nullif(sum(opening_whitespace_arr),0), 2) as velocity_pct
+        from gtm_marts.fct_market_capture
+        group by 1 order by 1 desc limit 6
+    """),
 ]
 
 

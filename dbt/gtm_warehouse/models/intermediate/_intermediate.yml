@@ -115,3 +115,27 @@ models:
     columns:
       - name: account_id
         tests: [unique, not_null]
+
+  - name: int_module_whitespace
+    description: >
+      Paying customer x catalogue module x month: what is attached, what is still
+      available, and what was newly captured that month. Unsold rows are priced at
+      what comparable agencies actually paid that month rather than at list -
+      nothing here is sold at list, so the price book would systematically
+      misprice the segments at either end of the ACV band. Monthly rather than
+      as-of-today because capture velocity needs the same number twice.
+    columns:
+      - name: whitespace_key
+        tests: [unique, not_null]
+      - name: account_id
+        tests: [not_null]
+      - name: pricing_basis
+        tests:
+          - accepted_values:
+              values: ['segment peers', 'all customers', 'list price']
+      - name: is_newly_attached
+        description: >
+          Owned this month, not owned last month, and the agency was already
+          paying last month. That last condition keeps new logos out of a number
+          meant to measure cross-sell.
+        tests: [not_null]

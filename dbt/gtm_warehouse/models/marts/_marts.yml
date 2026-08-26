@@ -233,6 +233,39 @@ models:
           - accepted_values:
               values: ['Growing', 'Grew then churned', 'Shrank then churned', 'Shrinking', 'Churned flat', 'Flat']
 
+  - name: fct_module_whitespace
+    description: "Grain: active customer x catalogue module. The installed base's unsold surface area, priced at realised peer rates. Expansion TAM, computable without buying any market data."
+    columns:
+      - name: whitespace_key
+        tests: [unique, not_null]
+      - name: account_key
+        tests: [not_null]
+      - name: whitespace_value
+        tests: [not_null]
+
+  - name: fct_whitespace_by_module
+    description: "Grain: catalogue module. Attach rate and remaining white space per module - where an expansion motion should point."
+    columns:
+      - name: product_key
+        tests: [unique, not_null]
+      - name: attach_rate
+        tests: [not_null]
+
+  - name: fct_market_capture
+    description: >
+      Grain: month x contract type. The capture series behind a velocity meter -
+      what share of the addressable installed base is already ours, how much of
+      the remaining white space converts each month, and how many months of
+      runway that pace leaves. Addressable means the installed base, not the
+      2,400-jurisdiction universe, which is why nothing here is called TAM.
+    columns:
+      - name: market_capture_key
+        tests: [unique, not_null]
+      - name: capture_rate
+        tests: [not_null]
+      - name: addressable_arr
+        tests: [not_null]
+
 exposures:
   - name: gtm_dashboard
     label: GTM Analytics Dashboard
