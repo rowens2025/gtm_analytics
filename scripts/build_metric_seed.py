@@ -391,6 +391,101 @@ m("months_to_saturation", "Months to Saturation", "Market & white space",
   "separates them.")
 
 # --------------------------------------------------------------------------
+# Market & penetration
+#
+# The outside half. The jurisdiction file is the universe here, and it carries no
+# size attribute at all, so every jurisdiction counts once and nothing below is
+# population weighted. Where a value is attached to an unwon jurisdiction it is
+# what a won agency in the same region actually landed at, on the same principle
+# as the white-space models: realised amounts, never list price.
+
+m("market_penetration", "Market Penetration", "Market & penetration",
+  "The share of all the jurisdictions in our market that are paying us today.",
+  "Live customers at the latest month boundary divided by the count of jurisdictions in the universe.",
+  "live_customers / jurisdictions",
+  "Jurisdictions billing at the month boundary", "All jurisdictions in the universe", "percent",
+  "Every jurisdiction in the market file, whether or not sales has ever worked it.",
+  "Nothing. This is the one rate here whose denominator is the whole market rather than a worked subset.",
+  "region", "fct_market_penetration",
+  caveat="Every jurisdiction counts as one slot. The market file has an id, a name, a region and a state code "
+  "and no measure of size, so a state capital and a small rural district weigh the same. A population or budget "
+  "file would fix this and there is not one here.",
+  ctx="The number that reframes everything else on this page. Capture rate says we hold about three quarters of "
+  "what our existing customers could pay us; penetration says those customers are under a fifth of the "
+  "jurisdictions that exist. Read together they say the installed base is nearly worked out and the market is "
+  "barely started, which points investment at new logos rather than at cross-sell.")
+
+m("market_coverage", "Market Coverage", "Market & penetration",
+  "The share of jurisdictions sales has ever worked, won or not.",
+  "Jurisdictions with any CRM account attached, divided by the universe.",
+  "worked_jurisdictions / jurisdictions",
+  "Jurisdictions with a CRM account", "All jurisdictions in the universe", "percent",
+  "Any jurisdiction that has ever had an account record, including prospects that never bought and customers that churned.",
+  "Jurisdictions that have never appeared in the CRM at all.",
+  "region", "fct_market_penetration",
+  ctx="Separates a coverage problem from an execution one, which penetration alone cannot. A third of the market "
+  "has ever been touched and around three fifths of that third eventually bought, so the ceiling on growth is "
+  "currently how many jurisdictions get worked rather than how well they convert. Read beside conversion of "
+  "worked: if coverage is low and conversion is high, the answer is capacity, not enablement.")
+
+m("untouched_jurisdictions", "Untouched Jurisdictions", "Market & penetration",
+  "How many jurisdictions have never been contacted at all.",
+  "Count of jurisdictions with no CRM account, no lead and no opportunity, ever.",
+  "count(*) where market_status is Untouched",
+  "Jurisdictions with no CRM presence", "N/A", "integer",
+  "Jurisdictions absent from the CRM entirely.",
+  "Jurisdictions worked and lost, and jurisdictions that churned. Both have been contacted and neither is cold ground.",
+  "region", "fct_market_penetration",
+  ctx="Two thirds of the market, and the cleanest statement of how early this business is. Roughly half of them "
+  "sit next to a jurisdiction that is already a live customer, which is where the measured foothold effect makes "
+  "them worth calling first rather than in map order.")
+
+m("total_market_value", "Total Market Value", "Market & penetration",
+  "What the whole market would be worth to us if every jurisdiction bought at the rate agencies here actually land.",
+  "Current ARR plus every jurisdiction we do not bill, valued at the median landed ARR of won agencies in the same region.",
+  "captured_arr + (jurisdictions - live_customers) x median_landed_arr",
+  "Current ARR plus unwon jurisdictions at regional landed rates", "N/A", "currency",
+  "Every jurisdiction in the universe: billing, worked, churned and untouched.",
+  "Expansion beyond the landing deal. This values a jurisdiction at what a new agency signs for, not at what it grows into, which is what white space measures separately.",
+  "region", "fct_market_penetration",
+  caveat="An upper bound resting on two assumptions the data cannot check. The 800 jurisdictions sales has worked "
+  "were the ones it judged most winnable, so the untouched 1,600 are unlikely to land at the same rate, and no "
+  "jurisdiction here carries a size. Read it as the order of magnitude of the board rather than as a number to "
+  "plan against.",
+  ctx="Sets the scale of the opportunity outside the customer list, which addressable ARR deliberately excludes. "
+  "The gap between the two is the point: the installed base could roughly double if it bought everything, while "
+  "the market beyond it is several times larger than the company at its current landing rates.")
+
+m("value_capture_rate", "Value Capture Rate", "Market & penetration",
+  "The share of the whole market value we have actually captured.",
+  "Current ARR divided by total market value at the same month boundary.",
+  "captured_arr / total_market_value",
+  "Current ARR", "Current ARR plus unwon jurisdictions at regional landed rates", "percent",
+  "The same population as Total Market Value.",
+  "The same exclusions as Total Market Value.",
+  "region", "fct_market_penetration",
+  caveat="Inherits every assumption in Total Market Value, and moves whenever the landed-ARR median moves, which "
+  "is a measurement of recent deals rather than a property of the market.",
+  ctx="The outside-market twin of capture rate, and the contrast is the finding. Capture of the installed base "
+  "sits in the mid seventies; capture of the market sits near a fifth. A business can be nearly finished on the "
+  "first and barely started on the second, and confusing the two is how a land-and-expand company talks itself "
+  "into funding cross-sell while the market is still open.")
+
+m("footholded_targets", "Footholded Targets", "Market & penetration",
+  "How many jurisdictions we do not bill sit next door to one we do.",
+  "Count of jurisdictions with no live subscription that have at least one adjacent jurisdiction billing at the latest month boundary.",
+  "count of unwon jurisdictions where live_neighbour_customers > 0",
+  "Unwon jurisdictions with a live neighbour", "N/A", "integer",
+  "Untouched, engaged and lapsed jurisdictions alike, provided a neighbour is live now.",
+  "Neighbours that were customers once and are not now. A lapsed neighbour is not a reference.",
+  "region", "fct_market_penetration",
+  caveat="Warmth is measured on today's neighbours, while the uplift it implies was measured on deals whose "
+  "neighbours were live at the time. The two agree in aggregate and can differ for any single jurisdiction.",
+  ctx="The warm half of the remainder, and the list to work before the cold one. The foothold effect is measured "
+  "rather than assumed and it is not uniform: it roughly doubles the municipal win rate and does nothing at all "
+  "for state agencies, so it should change the order of a call list rather than the size of a target.")
+
+# --------------------------------------------------------------------------
 # Pipeline & sales
 
 m("win_rate", "Win Rate", "Pipeline",

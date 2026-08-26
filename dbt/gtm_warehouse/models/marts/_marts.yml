@@ -266,6 +266,47 @@ models:
       - name: addressable_arr
         tests: [not_null]
 
+  - name: fct_market_penetration
+    description: >
+      Grain: region. How much of the jurisdiction universe exists, how much of it
+      we bill, and what the remainder is worth at the rate agencies in that region
+      actually land. The outside-market counterpart to fct_market_capture: capture
+      rate says we hold most of what our customers could pay us, penetration says
+      those customers are a sixth of the jurisdictions that exist.
+    columns:
+      - name: region_key
+        tests: [unique, not_null]
+      - name: jurisdictions
+        tests: [not_null]
+      - name: penetration_rate
+        tests: [not_null]
+      - name: total_market_value
+        tests: [not_null]
+
+  - name: fct_jurisdiction_targets
+    description: >
+      Grain: one jurisdiction we do not currently bill. The remainder itself
+      rather than its size, ranked on the measured foothold effect. Expected value
+      ties in large blocks because region, segment and foothold state are the only
+      discriminators the data has; target_priority sorts on the neighbourhood,
+      which is the one thing measured per jurisdiction.
+    columns:
+      - name: jurisdiction_key
+        tests: [unique, not_null]
+      - name: market_status
+        tests:
+          - accepted_values:
+              values: ['Lapsed', 'Engaged', 'Untouched']
+      - name: win_rate_basis
+        description: >
+          Which win rate priced this row. Untouched jurisdictions have no contract
+          type, so they fall back to the blended rate rather than borrowing one.
+        tests:
+          - accepted_values:
+              values: ['segment and foothold', 'blended and foothold']
+      - name: target_priority
+        tests: [unique, not_null]
+
 exposures:
   - name: gtm_dashboard
     label: GTM Analytics Dashboard

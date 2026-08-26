@@ -144,6 +144,45 @@ CHECKS: list[tuple[str, str]] = [
         from gtm_marts.fct_market_capture
         group by 1 order by 1 desc limit 6
     """),
+    ("Market penetration, by region", """
+        select region, jurisdictions, worked, live_customers, untouched,
+               round(100*coverage_rate, 1) as coverage_pct,
+               round(100*conversion_of_worked, 1) as won_of_worked_pct,
+               round(100*penetration_rate, 1) as penetration_pct,
+               to_char(expected_landed_arr, 'FM$999,999') as lands_at,
+               to_char(total_market_value, 'FM$999,999,999,999') as market_value,
+               round(100*value_capture_rate, 1) as value_captured_pct
+        from gtm_marts.fct_market_penetration order by penetration_rate desc
+    """),
+    ("Inside the base versus outside it", """
+        select 'Installed base (capture rate)' as measure,
+               round(100*sum(captured_arr)/nullif(sum(captured_arr+whitespace_arr),0), 1) as pct_captured,
+               to_char(sum(captured_arr+whitespace_arr), 'FM$999,999,999,999') as denominator
+        from gtm_marts.fct_market_capture
+        where month_start = (select max(month_start) from gtm_marts.fct_market_capture)
+        union all
+        select 'Whole market (value capture rate)',
+               round(100*sum(captured_arr)/nullif(sum(total_market_value),0), 1),
+               to_char(sum(total_market_value), 'FM$999,999,999,999')
+        from gtm_marts.fct_market_penetration
+    """),
+    ("Warmest jurisdictions we do not bill", """
+        select target_priority, jurisdiction_name, region, market_status,
+               coalesce(contract_type, '(unknown)') as contract_type,
+               live_neighbour_customers as live_neighbours, neighbours,
+               to_char(expected_landed_arr, 'FM$999,999') as lands_at,
+               round(100*expected_win_rate, 1) as win_pct,
+               to_char(expected_value, 'FM$999,999') as expected_value,
+               win_rate_basis
+        from gtm_marts.fct_jurisdiction_targets order by target_priority limit 8
+    """),
+    ("The target list by status", """
+        select market_status, count(*) as jurisdictions,
+               count(*) filter (where has_foothold) as with_live_neighbour,
+               count(*) filter (where win_rate_basis = 'blended and foothold') as priced_on_blended_rate,
+               to_char(sum(expected_value), 'FM$999,999,999') as expected_value_total
+        from gtm_marts.fct_jurisdiction_targets group by 1 order by 2 desc
+    """),
 ]
 
 

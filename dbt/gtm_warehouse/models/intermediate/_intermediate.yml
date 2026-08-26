@@ -139,3 +139,33 @@ models:
           paying last month. That last condition keeps new logos out of a number
           meant to measure cross-sell.
         tests: [not_null]
+
+  - name: int_jurisdiction_market
+    description: >
+      One row per jurisdiction in the universe, customer or not: who we bill, who
+      we have worked, who churned, and who has never been touched, with the live
+      neighbours around each one. The outside half of market sizing, and the
+      counterpart to int_module_whitespace. The jurisdiction file carries no size
+      attribute, so every jurisdiction counts as one slot and nothing here is
+      population weighted.
+    columns:
+      - name: jurisdiction_id
+        tests: [unique, not_null]
+      - name: region
+        tests: [not_null]
+      - name: market_status
+        description: >
+          How far a jurisdiction has got: Customer, Lapsed, Engaged or Untouched.
+          Ordered by progress, so a lapsed customer is never counted as untouched
+          ground - winning it back is a different motion from opening it.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Customer', 'Lapsed', 'Engaged', 'Untouched']
+      - name: is_live_customer
+        description: >
+          Billing at the latest month boundary, exactly as fct_arr_snapshot and
+          int_module_whitespace define it. Deliberately not
+          int_customer_windows.is_active_customer, which is date-based and counts
+          eighteen more agencies today.
+        tests: [not_null]

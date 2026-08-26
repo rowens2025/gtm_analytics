@@ -102,6 +102,29 @@ spending more — never new logos**, and new logos are excluded from NRR/GRR by 
 because both measure a fixed starting cohort. A singular dbt test proves the buckets reconcile
 exactly to the month-over-month `fct_arr_snapshot` delta.
 
+## Market sizing, both halves
+
+TAM is usually one invented number. Here it is two measured ones, because the inside and the
+outside of the customer list are answered by different data and convert at different rates.
+
+**Inside**, `int_module_whitespace` puts every paying agency against every catalogue module,
+monthly. Unsold modules are priced at what comparable agencies actually paid *that month*, not
+at list — nothing is sold at list, and across the base list understates the total by ~40%.
+Thin cells widen their basis rather than fabricate, and say which basis they used. That gives
+capture rate (**76%** of what current customers could pay us), capture velocity and a runway.
+
+**Outside**, `int_jurisdiction_market` puts all **2,400 jurisdictions** on one grain: 405 billing,
+67 lapsed, 328 worked but never won, 1,600 never contacted. Penetration is **17%**, and value
+capture against the whole market is **23%**. The jurisdiction file carries no size attribute, so
+every jurisdiction counts as one slot and nothing is population-weighted — stated in the metric
+caveats rather than papered over.
+
+The contrast is the point: **76% captured inside the base, 23% of the market**. Nearly finished
+on one number and barely started on the other. `fct_jurisdiction_targets` ranks what is left on
+the measured foothold effect, which doubles the municipal win rate and does nothing for state
+agencies. Singular tests tie both halves back to `fct_arr_snapshot` — the customer count and the
+ARR, to the cent.
+
 ## Repo layout
 
 ```

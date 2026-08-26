@@ -1,6 +1,6 @@
 # Metric catalogue
 
-57 metrics across six families, defined once in
+73 metrics across eight families, defined once in
 `dbt/gtm_warehouse/seeds/metric_definitions.csv` and materialised as
 `gtm_marts.dim_metrics`.
 
@@ -32,9 +32,11 @@ implements — they cannot drift, because there is only one of them.
 
 | Family | Count | Covers |
 | --- | --- | --- |
-| Revenue & retention | 18 | ARR, MRR, the five movement buckets, NRR/GRR and their decomposition, logo churn, renewal rate |
+| Revenue & retention | 19 | ARR, MRR, the five movement buckets, NRR/GRR and their decomposition, logo churn, renewal rate, SaaS quick ratio |
 | Pipeline | 13 | Win rate, pipeline created/open/coverage, weighted pipeline, stage conversion, `p_win_from_stage`, cycle length, ACV, time in stage |
 | Marketing | 9 | Funnel conversion at each step, cost per lead, campaign ROI, foothold uplift and footholded-lead share |
+| Market & white space | 9 | Unsold modules inside the customer list, priced at realised peer rates: white space ARR, expansion headroom, attach rate, capture rate and velocity, months to saturation |
+| Market & penetration | 6 | The jurisdiction universe outside it: penetration, coverage, untouched jurisdictions, total market value, value capture rate, footholded targets |
 | Efficiency | 8 | CAC (period and per customer), payback, LTV, LTV:CAC, magic number, Rule of 40, quota attainment |
 | Product & customer success | 4 | Active accounts, feature adoption, health score, NPS |
 | Forecast | 5 | Forecast new/total ARR, bookings, forward NRR, scenario delta |
